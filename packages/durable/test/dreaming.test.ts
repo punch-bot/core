@@ -1,4 +1,4 @@
-import { createProvider, fauxAssistantMessage, type Model } from "@punch-bot/ai";
+import { createModels, createProvider, fauxAssistantMessage, type Model } from "@punch-bot/ai";
 import { openAICompletionsApi } from "@punch-bot/ai/api/openai-completions.lazy";
 import { withOpenCodeSessionHeader } from "@punch-bot/ai/providers/opencode-headers";
 import { type Conversation, compactionCap, GenerationTask, MemoryStorage, startDreaming } from "@punch-bot/durable";
@@ -205,7 +205,9 @@ it("fires dreaming end-to-end for OpenCode Go chats over 200k under PI_CACHE_RET
 		};
 		const base = chatSetup();
 		base.settings.compaction = { keepRecentTokens: 1 };
-		base.models.setProvider(
+		const models = createModels();
+		models.setProvider(base.faux.provider);
+		models.setProvider(
 			createProvider({
 				id: "opencode-go",
 				name: "OpenCode Go",
@@ -214,7 +216,7 @@ it("fires dreaming end-to-end for OpenCode Go chats over 200k under PI_CACHE_RET
 				api: { "openai-completions": withFakeFetch },
 			}),
 		);
-		const { harness, root } = await openChat(new MemoryStorage(), base);
+		const { harness, root } = await openChat(new MemoryStorage(), { ...base, models });
 		await root.configure({ model: { provider: "opencode-go", modelId: "kimi-k3.1-pro" } }, context);
 		await startDreaming(
 			harness,

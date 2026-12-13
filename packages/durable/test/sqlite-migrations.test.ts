@@ -391,7 +391,7 @@ describe("durable SQLite migrations", () => {
 		base.faux.setResponses([fauxAssistantMessage("migrated ok")]);
 		const harness = await Harness.open(
 			storage,
-			{ env: base.env, models: base.models, registry: base.registry, settings: base.settings },
+			{ models: base.models, registry: base.registry, settings: base.settings },
 			BACKGROUND_CONTEXT,
 		);
 		try {
