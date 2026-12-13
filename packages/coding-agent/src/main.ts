@@ -916,8 +916,6 @@ export async function main(cliArgs: string[], options?: MainOptions) {
 			settingsManager,
 		);
 		diagnostics.push(...sessionOptionDiagnostics);
-		const modelError = sessionOptionDiagnostics.find((diagnostic) => diagnostic.type === "error");
-		if (modelError) throw new Error(modelError.message);
 		if (sessionOptions.model) cliModelProvider = sessionOptions.model.provider;
 
 		// --api-key targets the startup model's provider, which may differ from the current runtime's model.

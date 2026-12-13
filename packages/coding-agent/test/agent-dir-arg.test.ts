@@ -30,7 +30,7 @@ afterEach(() => {
 
 /** Runs a script with Node from `cwd`, without the agent and session dir variables of the test process. */
 async function runNode(scriptPath: string, args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
-	const env: NodeJS.ProcessEnv = { ...process.env, PI_OFFLINE: "1" };
+	const env: NodeJS.ProcessEnv = { ...process.env, PI_OFFLINE: "1", PUNCH_EMBEDDED_SERVER: "0" };
 	delete env[ENV_AGENT_DIR];
 	delete env[ENV_SESSION_DIR];
 	const child = spawn(process.execPath, ["--import", sourceResolverUrl, scriptPath, ...args], {

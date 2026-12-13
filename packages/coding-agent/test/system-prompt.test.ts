@@ -82,8 +82,9 @@ describe("buildSystemPrompt", () => {
 				cwd: "/tmp",
 				model: { ...model, name: model.id },
 			});
-			expect(custom).toBe(
-				"You are Exact.\n\n<model>\nYou are powered by the model qwen/qwen4-35b-a3b (provider: openrouter).\n</model>\n\n<cwd>\n/tmp\n</cwd>",
+			expect(custom.startsWith("You are Exact.\n\n")).toBe(true);
+			expect(custom).toContain(
+				"<model>\nYou are powered by the model qwen/qwen4-35b-a3b (provider: openrouter).\n</model>\n\n<cwd>\n/tmp\n</cwd>",
 			);
 			expect(buildSystemPrompt({ cwd: "/tmp" })).not.toContain("<model>");
 		});

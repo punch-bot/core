@@ -684,6 +684,7 @@ describe("installTodos", () => {
 		Object.assign(ctx, { cwd: originalCwd, sessionManager: manager });
 		await todoTool?.execute?.("call-1", { action: "add", text: "first task" }, undefined, undefined, ctx);
 		const sessionFile = manager.getSessionFile()!;
+		mkdirSync(dirname(sessionFile), { recursive: true });
 		writeFileSync(sessionFile, `${JSON.stringify(manager.getHeader())}\n`);
 		const resumed = SessionManager.open(sessionFile, undefined, movedCwd);
 		Object.assign(ctx, { cwd: resumed.getCwd(), sessionManager: resumed });
