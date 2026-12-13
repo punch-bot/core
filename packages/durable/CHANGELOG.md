@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `startDreaming` watches idle conversations with one-hour cache writes and passes accepted memory candidates to `remember(conversationId, candidates)` after the summary lands.
+
+### Changed
+
+- Background compaction defaults to 40% of the current model window, or 64,000 tokens when unknown. Set `backgroundTokens` to override the margin or disable it with zero.
+
 ## [1.5.3] - 2026-11-22
 
 ## [1.5.2] - 2026-11-22

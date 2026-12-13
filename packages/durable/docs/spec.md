@@ -481,8 +481,8 @@ type CompactionPolicy = {
   reserveTokens: number;
   /** Approximate size of the recent context a summary keeps verbatim. */
   keepRecentTokens: number;
-  /** Background compaction starts `backgroundTokens` below the blocking threshold; `0` disables it. */
-  backgroundTokens: number;
+  /** Override the 40% cap with a distance below the blocking threshold. Zero disables background compaction. */
+  backgroundTokens?: number;
 };
 
 /**
@@ -524,7 +524,7 @@ type Settings = {
   readonly extensions?: readonly Extension[]; // default: every installed extension, in install order
   readonly stream: ConversationStreamOptions; // default {}
   readonly retry: ConversationRetryPolicy; // { enabled: true, maxRetries: 3, baseDelayMs: 2000, maxAgentDelayMs: 60000 }
-  readonly compaction: CompactionPolicy & Pick<CompactionSettings, "modelOverrides">; // { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000, backgroundTokens: 32768 }
+  readonly compaction: CompactionPolicy & Pick<CompactionSettings, "modelOverrides">; // { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 }
   readonly toolExecution: ToolExecutionMode; // "parallel"
   readonly steeringMode: QueueMode; // "one-at-a-time"
   readonly followUpMode: QueueMode; // "one-at-a-time"
@@ -4859,8 +4859,8 @@ The run's inputs live in `pi.live.run`, not in the task input.
   options. These stay fixed for this request attempt; a retry prepares again. `compacted` carries over to
   `request`, `retry`, `poll`, and the next `prepare`.
 - Before that commit, `prepare` checks the compaction thresholds (section 8.7)
-  when the compaction policy (section 8.7) is enabled, the model's
-  `contextWindow` is positive, and `compacted` is absent. The estimate starts at
+  when the compaction policy (section 8.7) is enabled
+  and `compacted` is absent. The estimate starts at
   the newest assistant message in the committed model context whose entry was
   appended after the head marker (all qualify without one) and whose usage is
   nonzero: pi-ai `calculateContextTokens()` of its usage, plus pi-ai
@@ -4868,7 +4868,7 @@ The run's inputs live in `pi.live.run`, not in the task input.
   system messages. Its request included the marker, because a head is placed
   only while no request is in flight. Without such a message, every message is
   estimated. Both thresholds apply only when range selection finds a cut.
-  - Above `contextWindow - reserveTokens`, the blocking threshold: instead of
+  - With a known window, above `contextWindow - reserveTokens`, the blocking threshold: instead of
     appending, one commit creates a compaction owned by the generation with reason
     `threshold`, adds its status, and commits `waiting` on it with `allSettled`
     and checkpoint `{ phase: "prepare", attempt, compacted, threshold: true }`.
@@ -4880,8 +4880,9 @@ The run's inputs live in `pi.live.run`, not in the task input.
     detail `Compaction failed: <error>` (`Compaction was aborted` for an
     abort). A failed compaction leaves a context above the blocking threshold,
     where a request would at best leave no room for the answer.
-  - Above `contextWindow - reserveTokens - backgroundTokens` with
-    `backgroundTokens > 0` and no compaction status in `pi.live`: the commit that
+  - Above 40% of the model window (64,000 tokens for an unknown window), or
+    above `contextWindow - reserveTokens - backgroundTokens` for an explicit
+    `backgroundTokens > 0`, with no compaction status in `pi.live`: the commit that
     moves to `request` also creates a background compaction, owned by the
     conversation, with reason `threshold`, and adds its status. The generation
     does not wait for it. The settings' retry policy is read when the
