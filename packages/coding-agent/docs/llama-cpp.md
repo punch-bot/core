@@ -4,7 +4,10 @@ Pi supports the [llama.cpp](https://llama.app) router server. The router discove
 
 ## Install llama.cpp
 
-Install llama.cpp with the [official installer](https://llama.app/docs/installation):
+You can easily install llama.cpp on your machine:
+
+- **Mac and Windows**: install the [Llama app](https://llama.app), a minimalist desktop app that sits on your system tray
+- **Linux (or if you only want the command line)**: one-line install command:
 
 ```bash
 curl -LsSf https://llama.app/install.sh | sh
@@ -16,40 +19,47 @@ Verify the installation:
 llama --version
 ```
 
-See [llama.app](https://llama.app) for other installation methods, including package managers and building from source.
+See the [official install page](https://llama.app/docs/installation) for other installation methods, including package managers and building from source.
 
 ## Start the router
 
-Start `llama serve` without `--model`, `-m`, or `-hf`. Passing a model starts single-model mode instead of router mode. See the [llama.cpp server guide](https://llama.app/docs/serve#serving-multiple-models-router-mode) for router configuration.
+If you installed the desktop app, `llama serve` is already running. You can check by browsing the model list on [localhost:9931](http://localhost:9931/v1/models).
+
+If not, start `llama serve` without `--model`, `-m`, or `-hf`. Passing a model starts single-model mode instead of router mode. See the [llama.cpp server guide](https://llama.app/docs/serve#serving-multiple-models-router-mode) for router configuration.
+
+You have two options:
+- Automatic loading: by default, models load on demand.
+- Manual loading: add `--no-models-autoload`, then use `/llama` to load models before selecting them.
+
+For automatic loading, just launch:
 
 ```bash
-llama serve \
-  --no-models-autoload \
-  -ngl all \
-  -c 32768
+llama serve
 ```
 
-Important options:
+In most cases you do not need any extra flags as the defaults should be reasonable. For advanced usage, here are a sample of possible flags you might be interested in:
 
 - `--no-models-autoload` keeps loading explicit through `/llama` or another router client.
 - `-ngl all` offloads all layers to the GPU. Omit it to use automatic GPU offloading.
 - `-c 32768` sets the context size in tokens. Use `-c 0` for the model's full context window, which may require substantially more memory. Context is shared across parallel server slots.
+- `--models-dir ~/models` discovers local GGUF files from a custom local directory.
+- `--models-max 0` to control how many models can be loaded in memory simultaneously.
 
-A single-file model can sit directly in the model directory. Put multimodal and multi-shard models in separate subdirectories:
+By default, models will be stored in the standard huggingface local cache directory. Multimodal and multi-shard models are supported out of the box:
 
 ```text
-~/models/
-├── llama-3.2-1b-Q4_K_M.gguf
-├── gemma-3-4b-it-Q4_K_M/
-│   ├── gemma-3-4b-it-Q4_K_M.gguf
-│   └── mmproj-F16.gguf
-└── large-model-Q4_K_M/
-    ├── large-model-Q4_K_M-00001-of-00003.gguf
-    ├── large-model-Q4_K_M-00002-of-00003.gguf
-    └── large-model-Q4_K_M-00003-of-00003.gguf
+~/.cache/huggingface/hub/
+├── models--google--gemma-4-E2B-it-qat-q4_0-gguf/
+│   └── snapshots/<rev>/
+│       ├── gemma-4-E2B_q4_0-it.gguf
+│       └── gemma-4-E2B-it-mmproj.gguf
+└── models--ggml-org--Inkling-2-Mini-GGUF/
+    └── snapshots/<rev>/Inkling-2-Mini-IQ4_NL.gguf
 ```
 
-Restart the router after manually adding files. The router also supports cached models and preset files via `--models-preset`, as described in the [server guide](https://llama.app/docs/serve#serving-multiple-models-router-mode).
+The router also supports preset files via `--models-preset`, as described in the [server guide](https://llama.app/docs/serve#serving-multiple-models-router-mode).
+
+If you prefer manual loading, add `--no-models-autoload` to the `llama serve` command and use Pi's `/llama` command to load or unload models.
 
 ## Configure Pi
 
@@ -86,11 +96,24 @@ If other models are loaded, Pi asks whether to unload them first or keep them lo
 
 Loaded and sleeping models appear in `--list-models` and RPC `get_available_models`. Sleeping models wake automatically when selected. With router autoload enabled, unloaded preset models also appear and load when selected. With `--no-models-autoload`, load a model through `/llama` before selecting it.
 
+Each model is labeled with where it comes from: `preset`, `models-dir`, or `hf cache` for downloads in the Hugging Face cache. A preset that loads its files with `hf-repo` or `hf-repo-draft` makes the router list those downloads a second time. Pi labels them `same repo as <preset>` and `draft for <preset>` and ranks them last, because selecting them skips the preset's settings, and a draft model only speeds up its main model.
+
+To hide those second entries, set `dedup-cache-models = true` in the preset file, in the `[*]` section for every preset. The router then leaves out each cache entry whose file a preset loads.
+
 If the router disconnects, `/llama` shows **Retry** and **Close**. Retry reconnects and refreshes model state without replaying the interrupted operation.
+
+## Thinking levels
+
+Pi reads each model's thinking support from its chat template, through the router's `/props`:
+
+- If the template renders distinct reasoning effort levels, `/thinking` offers exactly those levels. Pi sends the choice as `reasoning_effort` in `chat_template_kwargs`, with `enable_thinking: true`, so a level also turns thinking on when the server or preset sets `reasoning = off`. Qwen3.8, for example, offers `low`, `medium`, and `xhigh`. Off sends `enable_thinking: false`, plus `reasoning_effort: "none"` when the template renders `none` as a level of its own. llama.cpp reports these levels in `chat_template_caps.reasoning_effort_levels` since [ggml-org/llama.cpp#31271](https://github.com/ggml-org/llama.cpp/pull/31271).
+- If the template reads only `enable_thinking`, or the server is too old to report levels, `/thinking` offers off and medium, which turn thinking off and on.
+
+Loaded and sleeping models report their template; asking does not wake a sleeping model. An unloaded model keeps the thinking levels Pi found while it last ran. A model that never ran since Pi first connected has no thinking levels until it is loaded and the catalog refreshes.
 
 ## Classification
 
-Classifier models answer typed `choice`, `bool`, and `score` questions about JSON state, like TypeSafe's Jev models. The model reaches them from [`codemode`](cli.md#enable-codemode) scripts, and extensions through `ctx.modelRegistry.classify()`; see [Classifier models](models.md#use-classifier-models). Pi lists llama.cpp models as classifiers in two ways:
+Decision models answer typed `choice`, `bool`, and `score` questions about JSON state, like TypeSafe's Jev models. The model reaches them from [`codemode`](cli.md#enable-codemode) scripts, and extensions through `ctx.modelRegistry.classify()`; see [Use decision models](models.md#use-decision-models). Pi lists llama.cpp models under the `classifier` model type in two ways:
 
 - **Decision models** such as [Julia-1, Laya, Kev, lev, and OpenJev](https://huggingface.co/collections/ggml-org/decision-models-6abf80cca3c83f127060a769) answer natively through llama.cpp's `/v1/systemone` endpoint. They appear only as classifiers, with the `typesafe-system-one` API, and not as chat models.
 - **Chat models** are also listed as classifiers with the same ID and the `llama-cpp-classify` API, which reads answers from next-token probabilities as described below.
@@ -115,7 +138,7 @@ curl http://127.0.0.1:9931/health
 curl http://127.0.0.1:9931/models
 ```
 
-- **No models in `/llama`:** Check `--models-dir`, the directory layout, and restart the router.
+- **No models in `/llama`:** Check `--models-dir` or the local huggingface cache, the directory layout, and restart the router. Make sure your server URL (http://127.0.0.1:9931) and optional API Key, if you used one, are correct.
 - **Model missing from `--list-models` with `--no-models-autoload`:** Load it with `/llama` first.
 - **Load fails or uses too much memory:** Lower `-c` or unload another model.
 - **Server is not in router mode:** Start it without `--model`, `-m`, or `-hf`.

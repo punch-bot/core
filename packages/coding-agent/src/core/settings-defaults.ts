@@ -23,14 +23,13 @@ export const SETTINGS_DEFAULTS = {
 		},
 	},
 	defaultProjectTrust: "ask",
-	enableInstallTelemetry: true,
 	images: {
 		autoResize: true,
 		blockImages: false,
 	},
 	codemode: {
 		mode: "on",
-		inlineBudget: 3000,
+		inlineBudget: 0,
 	},
 	cacheWarming: "idle",
 } as const;

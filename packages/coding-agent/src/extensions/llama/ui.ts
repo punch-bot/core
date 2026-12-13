@@ -1,6 +1,13 @@
 import type { ExtensionCommandContext, ExtensionUIDialogOptions } from "../../core/extensions/types.ts";
 import type { LlamaModelInfo, LlamaProgress } from "./client.ts";
 import type { HuggingFaceModel } from "./huggingface.ts";
+import {
+	classifyLlamaModels,
+	compareLlamaEntries,
+	type LlamaCatalogEntry,
+	llamaModelIsLoaded,
+	llamaModelLabel,
+} from "./model-kind.ts";
 
 export type LlamaManagerAction = { type: "model"; model: LlamaModelInfo } | { type: "download" } | { type: "close" };
 
@@ -21,9 +28,11 @@ function contextLabel(model: LlamaModelInfo): string | undefined {
 	return undefined;
 }
 
-function modelLabel(model: LlamaModelInfo): string {
+function modelLabel({ model, kind }: LlamaCatalogEntry): string {
 	const details: string[] = [model.id];
-	const loaded = model.status.value === "loaded" || model.status.value === "sleeping";
+	const label = llamaModelLabel(kind);
+	if (label) details.push(label);
+	const loaded = llamaModelIsLoaded(model);
 	if (loaded) details.push("loaded");
 	else if (model.status.value !== "unloaded") details.push(model.status.value);
 	const context = loaded ? contextLabel(model) : undefined;
@@ -54,12 +63,13 @@ class DialogLlamaUi implements LlamaUi {
 	}
 
 	async showModels(serverUrl: string, models: LlamaModelInfo[]): Promise<LlamaManagerAction> {
-		const options = [...models.map(modelLabel), "Download model", "Close"];
+		const sorted = classifyLlamaModels(models).sort(compareLlamaEntries);
+		const options = [...sorted.map(modelLabel), "Download model", "Close"];
 		const choice = await this.ctx.ui.select(`llama.cpp  ${serverUrl}`, options);
 		if (!choice || choice === "Close") return { type: "close" };
 		if (choice === "Download model") return { type: "download" };
-		const model = models.find((entry) => modelLabel(entry) === choice);
-		return model ? { type: "model", model } : { type: "close" };
+		const entry = sorted.find((candidate) => modelLabel(candidate) === choice);
+		return entry ? { type: "model", model: entry.model } : { type: "close" };
 	}
 
 	select(title: string, options: string[]): Promise<string | undefined> {

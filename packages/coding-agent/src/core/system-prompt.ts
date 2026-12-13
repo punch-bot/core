@@ -28,6 +28,11 @@ export interface BuildSystemPromptOptions {
 	appendSystemPrompt?: string;
 	/** Additional XML-wrapped prompt sections keyed by tag name. */
 	sections?: Record<string, string>;
+	/**
+	 * Model the prompt is sent to, rendered as the `model` section. Agent sessions set it from the
+	 * request's model, so it follows model switches.
+	 */
+	model?: SystemPromptModel;
 	/** Working directory. */
 	cwd: string;
 	/** Pre-loaded context files. */
@@ -96,6 +101,13 @@ The people you talk to have ADHD. Shape every reply so they can act on it withou
 - scan your prose for em or en dashes (skip code, paths, and quoted text). one means the message is not done
 `;
 
+/** Identity of the model a system prompt is sent to. */
+export interface SystemPromptModel {
+	id: string;
+	name: string;
+	provider: string;
+}
+
 export type NormalizedBuildSystemPromptOptions = BuildSystemPromptOptions & {
 	selectedTools: string[];
 	hiddenTools: string[];
@@ -130,6 +142,7 @@ export function normalizeBuildSystemPromptOptions(input: BuildSystemPromptOption
 		promptGuidelines: [...(input.promptGuidelines ?? [])],
 		appendSystemPrompt: input.appendSystemPrompt ?? "",
 		sections: { ...(input.sections ?? {}) },
+		model: input.model ? { ...input.model } : undefined,
 		cwd: input.cwd,
 		contextFiles: (input.contextFiles ?? []).map((file) => ({ ...file })),
 		skills: (input.skills ?? []).map((skill) => ({ ...skill })),
@@ -184,6 +197,11 @@ function buildRules(
 	return rules.map((rule) => `- ${rule}`).join("\n");
 }
 
+function renderModel({ id, name, provider }: SystemPromptModel): string {
+	const details = name === id ? `provider: ${provider}` : `id: ${id}, provider: ${provider}`;
+	return `You are powered by the model ${name} (${details}).`;
+}
+
 /** Build the ordered, independently replaceable sections of the structured system prompt. */
 export function buildSystemPromptSections(input: BuildSystemPromptOptions): SystemPromptSections {
 	const options = normalizeBuildSystemPromptOptions(input);
@@ -196,6 +214,7 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		promptGuidelines,
 		appendSystemPrompt,
 		sections: customSections,
+		model,
 		cwd,
 		contextFiles,
 		skills,
@@ -240,6 +259,8 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		const skillsPrompt = formatSkillsForPrompt(skills, skillFileReadTool).trim();
 		if (skillsPrompt) promptSections.skills = skillsPrompt;
 	}
+	// Some models (Qwen4) reason far less on agent turns when the prompt does not name them.
+	if (model) promptSections.model = renderModel(model);
 	promptSections.cwd = cwd.replace(/\\/g, "/");
 	for (const [name, content] of Object.entries(customSections)) {
 		if (content) promptSections[name] = content;

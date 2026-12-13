@@ -31,6 +31,7 @@ export type {
 	AgentToolResult,
 	AgentToolUpdateCallback,
 	AppendEntryHandler,
+	AppendUsageHandler,
 	AutocompleteItem,
 	// Events - Tool (ToolCallEvent types)
 	BashToolCallEvent,
@@ -115,6 +116,7 @@ export type {
 	ModelSelectEvent,
 	ModelSelectSource,
 	NormalizedBuildSystemPromptOptions,
+	PendingNamespace,
 	PowerShellToolCallEvent,
 	PowerShellToolResultEvent,
 	ProjectTrustContext,
@@ -159,6 +161,7 @@ export type {
 	SetLabelHandler,
 	SetModelHandler,
 	SetThinkingLevelHandler,
+	SystemPromptModel,
 	ThinkingLevelSelectEvent,
 	ToolAnnotations,
 	// Events - Tool
@@ -186,6 +189,7 @@ export type {
 	UIPromptEndEvent,
 	UIPromptKind,
 	UIPromptStartEvent,
+	UsageRecord,
 	// Events - User Bash
 	UserBashEvent,
 	UserBashEventResult,

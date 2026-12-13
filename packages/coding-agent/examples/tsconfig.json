@@ -114,6 +114,12 @@
 			"@punch-bot/codemode/declarations": [
 				"../../../packages/codemode/src/declarations.ts"
 			],
+			"@punch-bot/codemode/names": [
+				"../../../packages/codemode/src/names.ts"
+			],
+			"@punch-bot/codemode/discovery": [
+				"../../../packages/codemode/src/discovery.ts"
+			],
 			"@punch-bot/codemode/portable": [
 				"../../../packages/codemode/src/portable.ts"
 			],
@@ -131,6 +137,9 @@
 			],
 			"@punch-bot/mcp": [
 				"../../../packages/mcp/src/index.ts"
+			],
+			"@punch-bot/mcp/config-schema": [
+				"../../../packages/mcp/src/config-schema.ts"
 			],
 			"@punch-bot/mcp/oauth": [
 				"../../../packages/mcp/src/oauth/index.ts"
