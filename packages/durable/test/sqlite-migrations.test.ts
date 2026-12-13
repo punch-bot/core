@@ -1,9 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fauxAssistantMessage } from "@punch-bot/ai";
 import { BACKGROUND_CONTEXT } from "@punch-bot/chord/context";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { idFromNumber } from "../src/ids.ts";
+import { Harness, startDreaming } from "../src/index.ts";
 import {
 	applySqliteMigrations,
 	CURRENT_SQLITE_SCHEMA_VERSION,
@@ -15,6 +17,7 @@ import { openNodeSqliteDatabase, openNodeSqliteStorage } from "../src/storage/sq
 import { createSqliteSchema } from "../src/storage/sqlite/schema.ts";
 import { commitWrites } from "../src/testing/commit-writes.ts";
 import { type EntryId, ROOT_CONVERSATION_ID } from "../src/types.ts";
+import { chatSetup } from "./chat-support.ts";
 
 const directories = new Set<string>();
 
@@ -295,5 +298,117 @@ describe("durable SQLite migrations", () => {
 			next_seq: 2,
 		});
 		await database.close();
+	});
+
+	it("upgrades an existing v1 database end-to-end through Harness and dreaming", async () => {
+		const path = await databasePath();
+		const database = await openNodeSqliteDatabase(path);
+		await applySqliteMigrations(database, SQLITE_MIGRATIONS.slice(0, 1));
+		await database.run("UPDATE durable_metadata SET next_id = '20', next_seq = 5 WHERE singleton = 1");
+		await database.run(
+			"INSERT INTO record_ids (id, record_type) VALUES (1, 'conversation'), (2, 'entry'), (3, 'document'), (4, 'document'), (5, 'document'), (6, 'task'), (7, 'submission')",
+		);
+		await database.run("INSERT INTO conversations (id, record) VALUES (1, ?)", JSON.stringify({ id: 1 }));
+		await database.run(
+			"INSERT INTO entries (id, conversation_id, head, commit_seq, record) VALUES (2, 1, NULL, 1, ?)",
+			JSON.stringify({
+				id: 2,
+				conversationId: 1,
+				kind: "pi.input",
+				data: { content: "hi" },
+				model: [{ role: "user", content: "hi", timestamp: 1 }],
+			}),
+		);
+		const agentDoc = {
+			id: 3,
+			kind: "pi.agent",
+			scope: { kind: "conversation", conversationId: 1 },
+			history: "rewindable",
+			fork: "asOf",
+			createdAt: 1,
+		};
+		const liveDoc = {
+			id: 4,
+			kind: "pi.live",
+			scope: { kind: "conversation", conversationId: 1 },
+			history: "latest",
+			fork: "initial",
+			createdAt: 1,
+		};
+		const deadlinesDoc = { id: 5, kind: "dreaming.deadlines", scope: { kind: "session" }, createdAt: 1 };
+		for (const [doc, scopeKind, ownerId] of [
+			[agentDoc, "conversation", 1],
+			[liveDoc, "conversation", 1],
+			[deadlinesDoc, "session", 0],
+		] as const) {
+			await database.run(
+				"INSERT INTO documents (id, kind, family, key_value, scope_kind, owner_id, created_at, retired_at, record) VALUES (?, ?, 0, ?, ?, ?, 1, NULL, ?)",
+				doc.id,
+				JSON.stringify(doc.kind),
+				JSON.stringify(""),
+				scopeKind,
+				ownerId,
+				JSON.stringify(doc),
+			);
+		}
+		await database.run(
+			"INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (3, 1, 'base', 1, ?)",
+			JSON.stringify({ model: { provider: "faux", modelId: "faux-1" }, extensions: [] }),
+		);
+		await database.run(
+			"INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (4, 1, 'base', 3, ?)",
+			JSON.stringify({}),
+		);
+		await database.run(
+			"INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (5, 1, 'base', 1, ?)",
+			JSON.stringify({ pending: {} }),
+		);
+		const finishedGen = {
+			id: 6,
+			conversationId: 1,
+			kind: "pi.generation",
+			version: 2,
+			input: { kind: "turn" },
+			background: false,
+			abortRequested: false,
+			state: { status: "terminal", outcome: { status: "completed", result: { entries: [] } } },
+		};
+		await database.run(
+			"INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record) VALUES (6, 1, ?, 'terminal', 0, 0, ?)",
+			JSON.stringify("pi.generation"),
+			JSON.stringify(finishedGen),
+		);
+		const doneSub = { id: 7, conversationId: 1, requestId: "req-1", type: "input", status: "done" };
+		await database.run(
+			"INSERT INTO submissions (id, conversation_id, request_id, status, record) VALUES (7, 1, ?, 'done', ?)",
+			JSON.stringify("req-1"),
+			JSON.stringify(doneSub),
+		);
+		await database.close();
+
+		const storage = await openNodeSqliteStorage(path);
+		const base = chatSetup({ models: [{ id: "faux-1", contextWindow: 1_000_000 }] });
+		base.faux.setResponses([fauxAssistantMessage("migrated ok")]);
+		const harness = await Harness.open(
+			storage,
+			{ env: base.env, models: base.models, registry: base.registry, settings: base.settings },
+			BACKGROUND_CONTEXT,
+		);
+		try {
+			await startDreaming(
+				harness,
+				base.registry,
+				{ credential: () => ({ kind: "key", id: "k" }), remember: vi.fn(), report: vi.fn() },
+				BACKGROUND_CONTEXT,
+			);
+			const root = await harness.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT);
+			expect(root).toBeDefined();
+			expect((await root!.context(BACKGROUND_CONTEXT)).entries.map((entry) => entry.id)).toEqual([2]);
+			const submission = await root!.submit({ type: "input", content: "after upgrade" }, BACKGROUND_CONTEXT);
+			expect((await submission.wait(BACKGROUND_CONTEXT)).status).toBe("done");
+			expect(await storage.submissionByRequest(ROOT_CONVERSATION_ID, "req-1", BACKGROUND_CONTEXT)).toEqual(doneSub);
+		} finally {
+			await harness.close(BACKGROUND_CONTEXT);
+		}
 	});
 });
