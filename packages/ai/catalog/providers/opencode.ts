@@ -1,3 +1,4 @@
+import { isOpenCodeGoGlmModel } from "../../src/providers/opencode-headers.ts";
 import type { Api, ClassifierModel, Model, OpenAICompletionsCompat, OpenAIResponsesCompat } from "../../src/types.ts";
 import {
 	type ChatModel,
@@ -162,6 +163,19 @@ export function finalizeOpencodeModel(model: ChatModel): void {
 		if (supportsClaudeMidConvoEffort(model.id)) enableClaudeMidConvoEffort(messagesModel);
 		// OpenCode Qwen 3.8 Flash emits and accepts thinking blocks with empty signatures.
 		if (model.id === "qwen3.8-flash") mergeCompat(messagesModel, { allowEmptySignature: true });
+	}
+	if (model.provider === "opencode-go" && model.api === "openai-completions") {
+		const completionsModel = model as Model<"openai-completions">;
+		if (isOpenCodeGoGlmModel(model.id)) {
+			// GLM models reject `cache_control` on the OpenCode Go gateway.
+			mergeCompat(completionsModel, { supportsLongCacheRetention: false });
+		} else {
+			mergeCompat(completionsModel, {
+				cacheControlFormat: "anthropic",
+				promptCacheKeyMode: "enabled",
+				supportsLongCacheRetention: true,
+			});
+		}
 	}
 	// The Kimi K3 family accepts tool-bearing system messages; OpenCode passes them through.
 	if (model.api === "openai-completions" && isKimiK3FamilyId(model.id)) {

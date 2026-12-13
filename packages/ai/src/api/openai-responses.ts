@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
 import { clampThinkingLevel } from "../models.ts";
+import { isOpenCodeGoModel } from "../providers/opencode-headers.ts";
 import type {
 	Api,
 	AssistantMessage,
@@ -229,6 +230,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				onProviderStreamEvent: options?.onProviderStreamEvent,
 				serviceTier: options?.serviceTier,
 				grammarToolInputProperties,
+				inferLongCacheWrite1h: isOpenCodeGoModel(model) && params.prompt_cache_retention === "24h",
 				applyServiceTierPricing: (usage, serviceTier) => applyServiceTierPricing(usage, serviceTier, model),
 			});
 

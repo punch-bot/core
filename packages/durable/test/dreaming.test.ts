@@ -1,4 +1,6 @@
-import { fauxAssistantMessage } from "@punch-bot/ai";
+import { createProvider, fauxAssistantMessage, type Model } from "@punch-bot/ai";
+import { openAICompletionsApi } from "@punch-bot/ai/api/openai-completions.lazy";
+import { withOpenCodeSessionHeader } from "@punch-bot/ai/providers/opencode-headers";
 import { type Conversation, compactionCap, GenerationTask, MemoryStorage, startDreaming } from "@punch-bot/durable";
 import { afterEach, expect, it, vi } from "vitest";
 import { parseSummary } from "../src/harness/dreaming.ts";
@@ -153,4 +155,89 @@ it("compacts every idle conversation due on the same key together", async () => 
 	await harness.waitForIdle(context);
 	for (const chat of [root, other]) expect((await chat.context(context)).head?.kind).toBe("pi.compaction");
 	await harness.close(context);
+});
+
+it("fires dreaming end-to-end for OpenCode Go chats over 200k under PI_CACHE_RETENTION=long", async () => {
+	const originalRetention = process.env.PI_CACHE_RETENTION;
+	process.env.PI_CACHE_RETENTION = "long";
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	try {
+		const captured: Array<{ body: Record<string, unknown>; sessionHeader: string | null }> = [];
+		const sse = (text: string) =>
+			new Response(
+				[
+					`data: ${JSON.stringify({ id: "chatcmpl-ocgo", choices: [{ index: 0, delta: { role: "assistant", content: text }, finish_reason: null }] })}\n\n`,
+					`data: ${JSON.stringify({ id: "chatcmpl-ocgo", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 210_000, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 180_000 } } })}\n\n`,
+					"data: [DONE]\n\n",
+				].join(""),
+				{ status: 200, headers: { "content-type": "text/event-stream" } },
+			);
+		const fakeFetch: typeof fetch = async (_input, init) => {
+			const headers = new Headers(init?.headers);
+			const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+			captured.push({ body, sessionHeader: headers.get("x-opencode-session") });
+			return sse(captured.length === 1 ? "OpenCode Go reply." : "Compacted summary.\n<memories>[]");
+		};
+		const ocgoModel: Model<"openai-completions"> = {
+			id: "kimi-k3.1-pro",
+			name: "Kimi K3.1 Pro",
+			api: "openai-completions",
+			provider: "opencode-go",
+			baseUrl: "https://opencode.ai/inference/go/openai/v1",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2 },
+			contextWindow: 1_000_000,
+			maxTokens: 16_384,
+		};
+		const api = withOpenCodeSessionHeader(openAICompletionsApi());
+		const withFakeFetch = {
+			stream: (
+				m: Model<"openai-completions">,
+				c: Parameters<typeof api.stream>[1],
+				o?: Parameters<typeof api.stream>[2],
+			) => api.stream(m, c, { ...o, apiKey: "test-ocgo-key", fetch: fakeFetch }),
+			streamSimple: (
+				m: Model<"openai-completions">,
+				c: Parameters<typeof api.streamSimple>[1],
+				o?: Parameters<typeof api.streamSimple>[2],
+			) => api.streamSimple(m, c, { ...o, apiKey: "test-ocgo-key", fetch: fakeFetch }),
+		};
+		const base = chatSetup();
+		base.settings.compaction = { keepRecentTokens: 1 };
+		base.models.setProvider(
+			createProvider({
+				id: "opencode-go",
+				name: "OpenCode Go",
+				auth: { apiKey: { name: "OpenCode Test", resolve: async () => ({ auth: { apiKey: "test-ocgo-key" } }) } },
+				models: [ocgoModel],
+				api: { "openai-completions": withFakeFetch },
+			}),
+		);
+		const { harness, root } = await openChat(new MemoryStorage(), base);
+		await root.configure({ model: { provider: "opencode-go", modelId: "kimi-k3.1-pro" } }, context);
+		await startDreaming(
+			harness,
+			base.registry,
+			{ credential: () => ({ kind: "key", id: "ocgo-key" }), remember: vi.fn(), report: vi.fn() },
+			context,
+		);
+
+		await turn(root);
+		expect(captured).toHaveLength(1);
+		expect(captured[0]?.body.prompt_cache_retention).toBe("24h");
+		expect(captured[0]?.body.prompt_cache_key).toBeTruthy();
+		expect(captured[0]?.sessionHeader).toBe(captured[0]?.body.prompt_cache_key);
+
+		await vi.advanceTimersByTimeAsync(55 * minute);
+		await harness.waitForIdle(context);
+		expect(captured).toHaveLength(2);
+		expect(captured[1]?.body.prompt_cache_retention).toBe("24h");
+		expect(captured[1]?.body.prompt_cache_key).toBe(captured[0]?.body.prompt_cache_key);
+		expect((await root.context(context)).head?.kind).toBe("pi.compaction");
+		await harness.close(context);
+	} finally {
+		if (originalRetention === undefined) delete process.env.PI_CACHE_RETENTION;
+		else process.env.PI_CACHE_RETENTION = originalRetention;
+	}
 });

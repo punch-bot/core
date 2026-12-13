@@ -18,6 +18,7 @@ import {
 	ANTHROPIC_WORKSPACE_ID_ENV,
 } from "../env-api-keys.ts";
 import { calculateCost } from "../models.ts";
+import { isOpenCodeGoModel } from "../providers/opencode-headers.ts";
 import { registerSessionResourceCleanup } from "../session-resources.ts";
 import type {
 	Api,
@@ -737,6 +738,10 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			let inputTransformations: BetaInputTransformation[] | undefined;
 			const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
 			const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
+			const requestedOpenCodeGo1h =
+				isOpenCodeGoModel(model) &&
+				getCacheControl(model, options?.cacheRetention, options?.env).cacheControl?.ttl === "1h";
+			let sawExplicitCacheCreation = false;
 			// Session whose requests may use threads; undefined when threads don't apply. Sessions where
 			// the endpoint rejected threads ("off") still send the threads beta, which the resend that
 			// turned them off was accepted with; `prepareThreadRequest()` just sends no `thread`.
@@ -867,7 +872,16 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 					output.usage.output = event.message.usage.output_tokens || 0;
 					output.usage.cacheRead = event.message.usage.cache_read_input_tokens || 0;
 					output.usage.cacheWrite = event.message.usage.cache_creation_input_tokens || 0;
-					output.usage.cacheWrite1h = event.message.usage.cache_creation?.ephemeral_1h_input_tokens || 0;
+					const reportedCacheCreation = event.message.usage.cache_creation;
+					if (reportedCacheCreation != null) {
+						sawExplicitCacheCreation = true;
+						output.usage.cacheWrite1h = reportedCacheCreation.ephemeral_1h_input_tokens || 0;
+					} else if (requestedOpenCodeGo1h) {
+						output.usage.cacheWrite1h =
+							output.usage.cacheWrite > 0 ? output.usage.cacheWrite : output.usage.input;
+					} else {
+						output.usage.cacheWrite1h = 0;
+					}
 					// Anthropic doesn't provide total_tokens, compute from components
 					output.usage.totalTokens =
 						output.usage.input + output.usage.output + output.usage.cacheRead + output.usage.cacheWrite;
@@ -1013,7 +1027,11 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 							event.usage as typeof event.usage & { cache_creation?: { ephemeral_1h_input_tokens?: number } }
 						).cache_creation;
 						if (cacheCreation?.ephemeral_1h_input_tokens != null) {
+							sawExplicitCacheCreation = true;
 							output.usage.cacheWrite1h = cacheCreation.ephemeral_1h_input_tokens;
+						} else if (requestedOpenCodeGo1h && cacheCreation == null && !sawExplicitCacheCreation) {
+							output.usage.cacheWrite1h =
+								output.usage.cacheWrite > 0 ? output.usage.cacheWrite : output.usage.input;
 						}
 						// Anthropic reports reasoning tokens as a subset of output tokens.
 						const thinkingTokens = event.usage.output_tokens_details?.thinking_tokens;

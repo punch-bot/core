@@ -1297,9 +1297,11 @@ export function calculateCost(model: AnyModel, usage: Usage): Usage["cost"] {
 		}
 	}
 
-	// Anthropic charges 2x base input for 1h cache writes.
-	const longWrite = usage.cacheWrite1h ?? 0;
+	// Anthropic charges 2x base input for 1h cache writes. Clamp to `cacheWrite` so inferred 1h counts
+	// on OpenAI-compatible gateways that omit `cache_write_tokens` never double-bill `input` or underflow `shortWrite`.
+	const longWrite = Math.min(usage.cacheWrite, usage.cacheWrite1h ?? 0);
 	const shortWrite = usage.cacheWrite - longWrite;
+	const longWriteRate = rates.cacheWrite > 0 ? rates.input * 2 : 0;
 	// Image models price image tokens at `imageOutput` and the rest of output at `output`. Without the
 	// provider's split, all output counts as image tokens: the image price never undercharges.
 	const imageRate = model.cost.imageOutput;
@@ -1307,7 +1309,7 @@ export function calculateCost(model: AnyModel, usage: Usage): Usage["cost"] {
 	usage.cost.input = (rates.input / 1000000) * usage.input;
 	usage.cost.output = (rates.output * (usage.output - imageTokens) + (imageRate ?? 0) * imageTokens) / 1000000;
 	usage.cost.cacheRead = (rates.cacheRead / 1000000) * usage.cacheRead;
-	usage.cost.cacheWrite = (rates.cacheWrite * shortWrite + rates.input * 2 * longWrite) / 1000000;
+	usage.cost.cacheWrite = (rates.cacheWrite * shortWrite + longWriteRate * longWrite) / 1000000;
 	usage.cost.total = usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
 	usage.cost.totalFromProvider = false;
 	return usage.cost;

@@ -12,6 +12,7 @@ import type {
 	ChatCompletionToolMessageParam,
 } from "openai/resources/chat/completions.js";
 import { calculateCost, clampThinkingLevel } from "../models.ts";
+import { isOpenCodeGoGlmModel, isOpenCodeGoModel } from "../providers/opencode-headers.ts";
 import type {
 	AssistantMessage,
 	CacheRetention,
@@ -266,6 +267,8 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 			);
 			const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
 			const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
+			const requestedOpenCodeGoLongCache =
+				isOpenCodeGoModel(model) && getCompatCacheControl(compat, cacheRetention)?.ttl === "1h";
 			const client = createClient(
 				model,
 				normalizedContext,
@@ -470,7 +473,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 					output.responseModel ||= chunk.model;
 				}
 				if (chunk.usage) {
-					output.usage = parseChunkUsage(chunk.usage, model);
+					output.usage = parseChunkUsage(chunk.usage, model, requestedOpenCodeGoLongCache);
 				}
 
 				const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
@@ -479,7 +482,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 				// Fallback: some providers (e.g., Moonshot) return usage
 				// in choice.usage instead of the standard chunk.usage
 				if (!chunk.usage && (choice as any).usage) {
-					output.usage = parseChunkUsage((choice as any).usage, model);
+					output.usage = parseChunkUsage((choice as any).usage, model, requestedOpenCodeGoLongCache);
 				}
 
 				if (isOpenRouter) {
@@ -1467,6 +1470,7 @@ function parseChunkUsage(
 		reasoning_tokens?: number;
 	},
 	model: Model<"openai-completions">,
+	inferLongCacheWrite1h = false,
 ): AssistantMessage["usage"] {
 	const promptTokens = rawUsage.prompt_tokens || 0;
 	const cacheReadTokens =
@@ -1487,11 +1491,15 @@ function parseChunkUsage(
 	const input = Math.max(0, promptTokens - cacheReadTokens - cacheWriteTokens);
 	// OpenAI completion_tokens already includes reasoning_tokens.
 	const outputTokens = rawUsage.completion_tokens || 0;
+	// OpenCode Go requests stamped with 1h cache_control write uncached prompt tokens into the 1h cache even when
+	// the OpenAI-compatible usage payload omits cache_write_tokens.
+	const cacheWrite1h = inferLongCacheWrite1h ? (cacheWriteTokens > 0 ? cacheWriteTokens : input) : undefined;
 	const usage: AssistantMessage["usage"] = {
 		input,
 		output: outputTokens,
 		cacheRead: cacheReadTokens,
 		cacheWrite: cacheWriteTokens,
+		...(cacheWrite1h !== undefined ? { cacheWrite1h } : {}),
 		reasoning: rawUsage.completion_tokens_details?.reasoning_tokens || rawUsage.reasoning_tokens || 0,
 		totalTokens: input + outputTokens + cacheReadTokens + cacheWriteTokens,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
@@ -1553,6 +1561,8 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 	const isAntLing = provider === "ant-ling" || baseUrl.includes("api.ant-ling.com");
 	const isCerebras = provider === "cerebras" || baseUrl.includes("cerebras.ai");
 	const isDeepSeek = provider === "deepseek" || baseUrl.toLowerCase().includes("deepseek.com");
+	const isOpenCodeGo = isOpenCodeGoModel(model);
+	const isOpenCodeGoGlm = isOpenCodeGo && isOpenCodeGoGlmModel(model.id);
 
 	const isNonStandard =
 		isNvidia ||
@@ -1565,6 +1575,7 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 		isZai ||
 		isMoonshot ||
 		provider === "opencode" ||
+		isOpenCodeGo ||
 		baseUrl.includes("opencode.ai") ||
 		isCloudflareWorkersAI ||
 		isCloudflareAiGateway ||
@@ -1584,7 +1595,10 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 	// The developer role is OpenAI's. Other hosts' chat templates often reject it (#10741),
 	// and every host accepts system, so only OpenAI's own API gets developer by default.
 	const isOpenAI = provider === "openai" || baseUrl.includes("api.openai.com");
-	const cacheControlFormat = provider === "openrouter" && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
+	const cacheControlFormat =
+		(provider === "openrouter" && model.id.startsWith("anthropic/")) || (isOpenCodeGo && !isOpenCodeGoGlm)
+			? "anthropic"
+			: undefined;
 
 	return {
 		supportsStore: !isNonStandard,
@@ -1630,8 +1644,10 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 			isCloudflareWorkersAI ||
 			isCloudflareAiGateway ||
 			isNvidia ||
-			isAntLing
+			isAntLing ||
+			isOpenCodeGoGlm
 		),
+		promptCacheKeyMode: isOpenCodeGo && !isOpenCodeGoGlm ? "enabled" : undefined,
 	};
 }
 
@@ -1681,7 +1697,7 @@ function getCompat(model: Model<"openai-completions">): ResolvedOpenAICompletion
 		sendSessionAffinityHeaders: model.compat.sendSessionAffinityHeaders ?? detected.sendSessionAffinityHeaders,
 		sessionAffinityFormat: model.compat.sessionAffinityFormat ?? detected.sessionAffinityFormat,
 		supportsLongCacheRetention: model.compat.supportsLongCacheRetention ?? detected.supportsLongCacheRetention,
-		promptCacheKeyMode: model.compat.promptCacheKeyMode,
+		promptCacheKeyMode: model.compat.promptCacheKeyMode ?? detected.promptCacheKeyMode,
 		vllmPriority: model.compat.vllmPriority,
 	};
 }

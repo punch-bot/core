@@ -487,7 +487,7 @@ export interface Usage {
 	output: number;
 	cacheRead: number;
 	cacheWrite: number;
-	/** Subset of `cacheWrite` written with 1h retention. Only Anthropic reports this split. */
+	/** Tokens written with 1h cache retention (reported by Anthropic/Bedrock, or inferred for 1h-marked OpenCode Go requests). */
 	cacheWrite1h?: number;
 	/**
 	 * Reasoning/thinking tokens, when the provider reports them. This is a subset of
