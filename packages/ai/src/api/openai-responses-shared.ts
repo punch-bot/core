@@ -678,10 +678,11 @@ export async function processResponsesStream<TApi extends Api>(
 				| { cached_tokens?: number; cache_write_tokens?: number }
 				| undefined;
 			const cachedTokens = inputDetails?.cached_tokens || 0;
+			const hasExplicitCacheWrite = inputDetails?.cache_write_tokens != null;
 			const cacheWriteTokens = inputDetails?.cache_write_tokens || 0;
 			const input = Math.max(0, (response.usage.input_tokens || 0) - cachedTokens - cacheWriteTokens);
 			const cacheWrite1h = options?.inferLongCacheWrite1h
-				? cacheWriteTokens > 0
+				? hasExplicitCacheWrite
 					? cacheWriteTokens
 					: input
 				: undefined;

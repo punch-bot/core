@@ -33,6 +33,13 @@ const mockState = vi.hoisted(() => ({
 		prompt_tokens_details: { cached_tokens: 0 },
 	} as Record<string, unknown>,
 	responsesParams: undefined as CapturedResponsesParams | undefined,
+	responsesUsage: {
+		input_tokens: 210_000,
+		output_tokens: 20,
+		total_tokens: 210_020,
+		input_tokens_details: { cached_tokens: 180_000 },
+		output_tokens_details: { reasoning_tokens: 0 },
+	} as Record<string, unknown>,
 }));
 
 vi.mock("openai", () => {
@@ -83,13 +90,7 @@ vi.mock("openai", () => {
 										content: [{ type: "output_text", text: "ok", annotations: [] }],
 									},
 								],
-								usage: {
-									input_tokens: 210_000,
-									output_tokens: 20,
-									total_tokens: 210_020,
-									input_tokens_details: { cached_tokens: 180_000 },
-									output_tokens_details: { reasoning_tokens: 0 },
-								},
+								usage: mockState.responsesUsage,
 							},
 						};
 					},
@@ -186,6 +187,13 @@ describe("OpenCode Go 1h prompt caching", () => {
 	beforeEach(() => {
 		mockState.completionsParams = undefined;
 		mockState.responsesParams = undefined;
+		mockState.responsesUsage = {
+			input_tokens: 210_000,
+			output_tokens: 20,
+			total_tokens: 210_020,
+			input_tokens_details: { cached_tokens: 180_000 },
+			output_tokens_details: { reasoning_tokens: 0 },
+		};
 		mockState.completionsUsage = {
 			prompt_tokens: 210_000,
 			completion_tokens: 50,
@@ -407,5 +415,40 @@ describe("OpenCode Go 1h prompt caching", () => {
 		expect(result.usage.cacheRead).toBe(180_000);
 		expect(result.usage.cacheWrite1h).toBe(30_000);
 		expect(result.usage.cost.cacheWrite).toBe(0);
+	});
+
+	it("preserves explicit cache_write_tokens: 0 as cacheWrite1h: 0 on OpenCode Go completions and responses", async () => {
+		process.env.PI_CACHE_RETENTION = "long";
+		mockState.completionsUsage = {
+			prompt_tokens: 210_000,
+			completion_tokens: 50,
+			prompt_tokens_details: { cached_tokens: 180_000, cache_write_tokens: 0 },
+		};
+		const completionsResult = await streamOpenAICompletions(
+			createCompletionsModel("kimi-k3.1-pro"),
+			sampleContext(),
+			{
+				apiKey: "test-key",
+				sessionId: "ocgo-explicit-zero-completions",
+			},
+		).result();
+		expect(completionsResult.usage.input).toBe(30_000);
+		expect(completionsResult.usage.cacheWrite).toBe(0);
+		expect(completionsResult.usage.cacheWrite1h).toBe(0);
+
+		mockState.responsesUsage = {
+			input_tokens: 210_000,
+			output_tokens: 20,
+			total_tokens: 210_020,
+			input_tokens_details: { cached_tokens: 180_000, cache_write_tokens: 0 },
+			output_tokens_details: { reasoning_tokens: 0 },
+		};
+		const responsesResult = await streamOpenAIResponses(createResponsesModel("gpt-6-luna"), sampleContext(), {
+			apiKey: "test-key",
+			sessionId: "ocgo-explicit-zero-responses",
+		}).result();
+		expect(responsesResult.usage.input).toBe(30_000);
+		expect(responsesResult.usage.cacheWrite).toBe(0);
+		expect(responsesResult.usage.cacheWrite1h).toBe(0);
 	});
 });
