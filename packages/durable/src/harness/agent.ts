@@ -30,7 +30,6 @@ export const DEFAULT_COMPACTION_POLICY: CompactionPolicy = {
 	enabled: true,
 	reserveTokens: 16384,
 	keepRecentTokens: 20000,
-	backgroundTokens: 32768,
 };
 
 export const DEFAULT_PROGRESS_POLICY: ProgressPolicy = {

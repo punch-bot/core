@@ -625,7 +625,7 @@ settings: {
 		enabled: true, // automatic compaction; manual compact() always works
 		reserveTokens: 16384, // above contextWindow - reserveTokens, the next request waits for a compaction
 		keepRecentTokens: 20000, // roughly how much recent context stays verbatim
-		backgroundTokens: 32768, // this far below that, a compaction starts in the background; 0 disables it
+		// backgroundTokens: 32768, // optional margin below the blocking threshold, 0 disables background compaction
 		modelOverrides: {
 			// exact "provider/modelId"; each field set here replaces the one above for that model
 			"local/small-32k": { reserveTokens: 4096, keepRecentTokens: 8000, backgroundTokens: 4096 },
@@ -634,7 +634,7 @@ settings: {
 }
 ```
 
-The fixed token counts rarely suit a 32k and a 1M context window alike; `modelOverrides` lets one harness serve both. The conversation's current model picks the entry, at the threshold check, after a context overflow, and when a compaction selects what to summarize.
+By default, background compaction starts above 40% of the current model’s context window (400,000 tokens for a 1M model). The fallback for an unknown window is 64,000 tokens. Set `backgroundTokens` to replace this cap with a fixed margin below the blocking threshold. The conversation's current model picks the entry, at the threshold check, after a context overflow, and when a compaction selects what to summarize.
 
 One conversation can have its own compaction settings, of the same shape, stored in its agent like `maxTurns`:
 
@@ -654,6 +654,14 @@ When a provider rejects a request because the context is too long, generation co
 When a compaction that a generation waits for at the blocking threshold fails, the generation fails too, without sending a request: its inputs settle `unanswered` with `model_error` and detail `Compaction failed: <error>`. One that finds nothing to compact or is declined lets the request go ahead.
 
 Running compactions are listed in `docs["pi.live"].compactions` with their `trigger` (`manual`, `threshold`, or `overflow`), attempt, and retry backoff. The newest failure stays in `docs["pi.live"].compactionFailure` (task, trigger, error) until a compaction produces a summary.
+
+### Idle compaction and memories
+
+In a long-lived server, call `await startDreaming(harness, registry, { credential, remember, report }, context)` once before resuming the harness. Use the same registry passed to `Harness.open`. The extension restores pending timers from the session and cancels them when the harness closes.
+
+Return `{ kind: "key", id }` from `credential(model)` with a stable opaque ID per API key, or `{ kind: "subscription" }` for a subscription. Never use a secret as the ID. Only a response reporting a one-hour cache write and over 200,000 context tokens qualifies. The server checks for a new answer since the last compaction 55 minutes after the last request on that key across its conversations. OpenAI subscriptions never schedule compaction. Other subscriptions use the conversation’s own request time. The server skips busy chats, changed credentials and expired caches.
+
+The summary request uses the folded prefix and asks for up to five single-sentence facts under 160 characters each. After the summary lands, `remember(conversationId, facts)` receives the candidates for application-specific storage. Invalid candidate output leaves the summary intact. Delivery errors go to `report(error)` and cannot roll back compaction.
 
 ## Hooks
 

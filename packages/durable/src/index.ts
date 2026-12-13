@@ -32,6 +32,7 @@ export {
 	type SummaryRequest,
 } from "./harness/compaction.ts";
 export { defineExtension, defineTool, hook, runEndTask, section, wrapSection, wrapTool } from "./harness/define.ts";
+export { compactionCap, startDreaming } from "./harness/dreaming.ts";
 export {
 	type GenerationCheckpoint,
 	type GenerationInput,

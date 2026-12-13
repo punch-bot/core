@@ -587,8 +587,8 @@ export type CompactionPolicy = {
 	reserveTokens: number;
 	/** Approximate size of the recent context a summary keeps verbatim. */
 	keepRecentTokens: number;
-	/** Background compaction starts `backgroundTokens` below the blocking threshold; `0` disables it. */
-	backgroundTokens: number;
+	/** Override the 40% cap with a distance below the blocking threshold. Zero disables background compaction. */
+	backgroundTokens?: number;
 };
 
 /**

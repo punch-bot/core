@@ -32,6 +32,7 @@ import type {
 } from "../types.ts";
 import { addTools, agentHooks, sectionExtension } from "./agent.ts";
 import { compactionPolicy, createCompaction, estimateContext, selectCut } from "./compaction.ts";
+import { compactionCap } from "./dreaming.ts";
 import { applyBoundary, type Boundary, hasQueuedReset, prepareBoundary, withdrawQueuedInputs } from "./inbox.ts";
 import {
 	cutOffCount,
@@ -461,15 +462,15 @@ function thresholdCompaction(
 	contextWindow: number,
 	policy: CompactionPolicy,
 ): "blocking" | "background" | undefined {
-	if (!policy.enabled || contextWindow <= 0) return undefined;
+	if (!policy.enabled) return undefined;
 	const tokens = estimateContext(
 		view,
 		planned.flatMap((entry) => entry.model ?? []),
 	);
-	const blocking = contextWindow - policy.reserveTokens;
-	const background = blocking - policy.backgroundTokens;
-	const over =
-		tokens > blocking ? "blocking" : policy.backgroundTokens > 0 && tokens > background ? "background" : undefined;
+	const blocking = contextWindow > 0 ? contextWindow - policy.reserveTokens : Number.POSITIVE_INFINITY;
+	const background =
+		policy.backgroundTokens === undefined ? compactionCap(contextWindow) : blocking - policy.backgroundTokens;
+	const over = tokens > blocking ? "blocking" : tokens > background ? "background" : undefined;
 	if (over === undefined || selectCut(view, policy.keepRecentTokens) === undefined) return undefined;
 	return over;
 }
