@@ -4,7 +4,7 @@
 
 ### Added
 
-- `startDreaming` watches idle conversations with one-hour cache writes and returns memory candidates after a summary lands.
+- `startDreaming` watches idle conversations with one-hour cache writes and passes accepted memory candidates to `remember(conversationId, candidates)` after the summary lands.
 
 ### Changed
 

@@ -661,7 +661,7 @@ In a long-lived server, call `await startDreaming(harness, registry, { credentia
 
 Return `{ kind: "key", id }` from `credential(model)` with a stable opaque ID per API key, or `{ kind: "subscription" }` for a subscription. Never use a secret as the ID. Only a response reporting a one-hour cache write and over 200,000 context tokens qualifies. The server checks for a new answer since the last compaction 55 minutes after the last request on that key across its conversations. OpenAI subscriptions never schedule compaction. Other subscriptions use the conversation’s own request time. The server skips busy chats, changed credentials and expired caches.
 
-The summary request uses the folded prefix and asks for up to five single-sentence facts under 160 characters each. After the summary lands, `remember(conversationId, facts)` receives the candidates for application-specific storage. Invalid candidate output leaves the summary intact. Delivery errors go to `report(error)` and cannot roll back compaction.
+The summary request uses the folded prefix and asks for up to five single-sentence facts under 160 characters each. After the summary lands, Core calls `remember(conversationId, candidates)` only if the parser accepted at least one candidate. Invalid candidate output leaves the summary intact. Delivery errors go to `report(error)` and cannot roll back compaction.
 
 ## Hooks
 

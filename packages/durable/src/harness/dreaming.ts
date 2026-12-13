@@ -215,6 +215,7 @@ export async function startDreaming(
 							{
 								sessionId,
 								signal: ctx.abortSignal,
+								telemetry: ctx.telemetry,
 								cacheRetention: expiring.has(id) ? "long" : undefined,
 								maxTokens: Math.min(8192, model.maxTokens || 8192),
 								...(agent.thinkingLevel && agent.thinkingLevel !== "off"
