@@ -58,7 +58,9 @@ test("rejects hardcoded built-in provider lookups on builtinModels()", async (t)
 		`import { builtinModels } from "../src/providers/all.ts";
 const models = builtinModels();
 const m = models.getModel("openai", "gpt-5.4");
-const c = models.getModelOfType("classifier", "openai", "gpt-6-luna");
+const provider = "openai" as const;
+const id = "gpt-6-luna";
+const c = models.getModelOfType("classifier", provider, id);
 console.log(m, c);
 `,
 	);

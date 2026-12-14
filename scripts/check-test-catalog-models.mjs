@@ -89,20 +89,15 @@ function collectTestFiles(rootDir) {
 	return files.sort();
 }
 
-function isNonBuiltinProviderArg(arg, constStrings, builtinProviders) {
-	if (!arg) return false;
-	const literal = getStringLiteralValue(arg);
-	if (literal !== undefined) {
-		return !builtinProviders.has(literal);
-	}
+function resolveString(arg, constStrings) {
+	if (!arg) return undefined;
 	const inner = skipOuterExpressions(arg);
-	if (isIdentifier(inner)) {
-		const value = constStrings.get(inner.text);
-		if (value !== undefined) {
-			return !builtinProviders.has(value);
-		}
-	}
-	return false;
+	return isIdentifier(inner) ? constStrings.get(inner.text) : getStringLiteralValue(inner);
+}
+
+function isNonBuiltinProviderArg(arg, constStrings, builtinProviders) {
+	const provider = resolveString(arg, constStrings);
+	return provider !== undefined && !builtinProviders.has(provider);
 }
 
 function isCatalogMapAccess(node, catalogMaps, catalogNamespaces) {
@@ -265,8 +260,8 @@ if (files.length > 0) {
 					) {
 						const providerArg = callee.name.text === "getModel" ? node.arguments[0] : node.arguments[1];
 						const modelIdArg = callee.name.text === "getModel" ? node.arguments[1] : node.arguments[2];
-						const providerLiteral = getStringLiteralValue(providerArg);
-						const modelIdLiteral = getStringLiteralValue(modelIdArg);
+						const providerLiteral = resolveString(providerArg, constStrings);
+						const modelIdLiteral = resolveString(modelIdArg, constStrings);
 						if (
 							providerLiteral !== undefined &&
 							builtinProviders.has(providerLiteral) &&
