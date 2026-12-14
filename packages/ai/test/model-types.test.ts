@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { getModel as getCompatModel } from "../src/compat.ts";
-import type { MODELS } from "../src/models.generated.ts";
+import { getModel as getCompatModel } from "../src/compat.ts";
+import { MODELS } from "../src/models.generated.ts";
 import {
 	createModels,
 	createProvider,
@@ -11,7 +11,7 @@ import {
 	type Provider,
 } from "../src/models.ts";
 import { InMemoryModelsStore, type ModelsStoreEntry } from "../src/models-store.ts";
-import type { getBuiltinModel } from "../src/providers/all.ts";
+import { getBuiltinModel } from "../src/providers/all.ts";
 import { fauxAssistantMessage, fauxProvider } from "../src/providers/faux.ts";
 import type { Api, ImageApi, ImageModel, Model } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
@@ -100,16 +100,23 @@ describe("built-in catalog getters", () => {
 			idB: OpenAiModelId,
 		) {
 			let model = getBuiltin("openai", idA);
+			expect(model.id).toBe(idA);
 			model = getBuiltin("openai", idB);
 			let compat = getCompat("openai", idA);
+			expect(compat.id).toBe(idA);
 			compat = getCompat("openai", idB);
+			expect(model.id).toBe(idB);
+			expect(compat).toEqual(model);
 			const wideId: string = "any-model-id";
 			model = { ...model, id: wideId };
 			compat = { ...compat, id: wideId };
 			return { model, compat };
 		}
 
-		expect(typeof assertReassignable).toBe("function");
+		const [first, second = first] = Object.keys(MODELS.openai) as OpenAiModelId[];
+		const { model, compat } = assertReassignable(getBuiltinModel, getCompatModel, first, second);
+		expect(model.id).toBe("any-model-id");
+		expect(compat.id).toBe("any-model-id");
 	});
 });
 

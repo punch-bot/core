@@ -34,6 +34,16 @@ const SYNTHETIC_XAI_GROUPS = {
 	},
 } as const;
 
+const copilotModels = flattenChatModelCatalog("github-copilot", {
+	"openai-responses": {
+		"chat:grok-4.5": {
+			...SYNTHETIC_XAI_GROUPS["openai-responses"]["chat:grok-4.5"],
+			provider: "github-copilot",
+			baseUrl: "https://api.individual.githubcopilot.com",
+		},
+	},
+});
+
 const copilotCatalog = buildSyntheticCatalog([githubCopilotProviderDef], {
 	"github-copilot": {
 		models: {
@@ -54,6 +64,9 @@ it("derives model API, ID, and provider literals from grouped model data", () =>
 });
 
 it("routes GitHub Copilot Grok 4.5 through the Responses API", () => {
+	expectTypeOf(copilotModels["grok-4.5"].api).toEqualTypeOf<"openai-responses">();
+	expectTypeOf(copilotModels["grok-4.5"].id).toEqualTypeOf<"grok-4.5">();
+	expectTypeOf(copilotModels["grok-4.5"].provider).toEqualTypeOf<"github-copilot">();
 	const grok = copilotCatalog["github-copilot"].chat.find((model) => model.id === "grok-4.5");
 	expect(grok?.api).toBe("openai-responses");
 });

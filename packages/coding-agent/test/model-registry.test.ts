@@ -12,11 +12,16 @@ import { createModelRegistry } from "./model-runtime-test-utils.ts";
 
 describe("ModelRegistry", () => {
 	const openRouterCompletions = getModels("openrouter").filter(
-		(m) => m.api === "openai-completions" && m.cost.output > 0 && !m.promptCache,
+		(m) =>
+			m.api === "openai-completions" &&
+			m.cost.output > 0 &&
+			!m.promptCache &&
+			!m.samplingParams &&
+			!m.samplingParamsByThinkingLevel,
 	);
 	const openRouterPrimaryId = openRouterCompletions[0]!.id;
 	const openRouterSecondaryId = openRouterCompletions[1]!.id;
-	const anthropicPrimaryId = getModels("anthropic")[0]!.id;
+	const anthropicPrimaryId = getModels("anthropic").find((m) => m.promptCache?.short === 300)!.id;
 	const openaiModels = getModels("openai");
 	const openaiPrimaryId = openaiModels[0]!.id;
 	const openaiSecondaryId = openaiModels[1]!.id;

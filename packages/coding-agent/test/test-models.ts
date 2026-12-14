@@ -28,18 +28,19 @@ export function fixtureModel<TApi extends Api>(
 /** Deterministic Anthropic chat model fixture for offline coding-agent tests. */
 export function anthropicTestModel(
 	id = "claude-test-sonnet",
-	overrides: Partial<Model<"anthropic-messages">> = {},
+	overrides: Partial<Omit<Model<"anthropic-messages">, "api" | "provider" | "id" | "baseUrl">> = {},
 ): Model<"anthropic-messages"> {
 	return fixtureModel<"anthropic-messages">({
-		api: "anthropic-messages",
-		provider: "anthropic",
-		id,
 		reasoning: true,
 		input: ["text", "image"],
 		cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
 		contextWindow: 200_000,
 		maxTokens: 64_000,
 		...overrides,
+		api: "anthropic-messages",
+		provider: "anthropic",
+		id,
+		baseUrl: DEFAULT_BASE_URLS.anthropic,
 	});
 }
 

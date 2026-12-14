@@ -159,6 +159,8 @@ describe("Models with image models", () => {
 		expect(provider.getModels().map((model) => model.id)).toEqual(["static", "dynamic"]);
 		expect(provider.getModels().map((model) => model.type)).toEqual([undefined, undefined]);
 		expect(models.getModelsOfType("image", "legacy").map((model) => model.id)).toEqual(["static"]);
+		expect(models.getModel("legacy", "static")?.api).toBe("test-chat");
+		expect(models.getModelOfType("image", "legacy", "static")?.api).toBe("test-images");
 	});
 
 	it("lists chat, image, and all models through typed accessors", () => {
@@ -404,16 +406,9 @@ describe("Models with image models", () => {
 				.every((m) => m.provider === "openrouter"),
 		).toBe(true);
 
-		// One upstream id can expose separate chat and image operations.
-		const chatById = new Map(models.getModels("openrouter").map((m) => [m.id, m]));
-		const sharedImage = images.find((m) => chatById.has(m.id));
-		expect(sharedImage).toBeDefined();
-		const chat = models.getModel("openrouter", sharedImage!.id);
-		const image = models.getModelOfType("image", "openrouter", sharedImage!.id);
-		expect(chat?.api).toBe("openai-completions");
-		expect(image?.api).toBe("openrouter-chat-images");
-
-		// One credential covers both.
+		// One credential covers both operations even when their model IDs differ.
+		const chat = provider.getModels().find((model) => model.api === "openai-completions");
+		expect(chat).toBeDefined();
 		expect((await models.getAuth(images[0]))?.auth.apiKey).toBe("or-key");
 		expect((await models.getAuth(chat!))?.auth.apiKey).toBe("or-key");
 		expect(provider.generateImages).toBeDefined();
