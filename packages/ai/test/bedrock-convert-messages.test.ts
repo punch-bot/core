@@ -55,10 +55,11 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
 	};
 });
 
+import amazonBedrockProviderDef from "../catalog/providers/amazon-bedrock.ts";
 import { stream as streamBedrock } from "../src/api/bedrock-converse-stream.ts";
-import { getModel } from "../src/compat.ts";
 import type { Context, Message, Model } from "../src/types.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
+import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
 
 const baseModel: Model<"bedrock-converse-stream"> = {
 	id: "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
@@ -554,8 +555,17 @@ describe("Bedrock reasoning replay", () => {
 	});
 
 	it("drops earlier reasoning for Kimi K3 models", async () => {
+		const catalog = buildSyntheticCatalog([amazonBedrockProviderDef], {
+			"amazon-bedrock": {
+				models: {
+					"global.moonshotai.kimi-k3": syntheticSourceModel("global.moonshotai.kimi-k3"),
+					"us.moonshotai.kimi-k3.1": syntheticSourceModel("us.moonshotai.kimi-k3.1"),
+				},
+			},
+		});
 		for (const id of ["global.moonshotai.kimi-k3", "us.moonshotai.kimi-k3.1"] as const) {
-			const model = getModel("amazon-bedrock", id);
+			const model = catalog["amazon-bedrock"].chat.find((m) => m.id === id) as Model<"bedrock-converse-stream">;
+			expect(model, id).toBeDefined();
 			expect(model.compat?.supportsReasoningReplay, id).toBe(false);
 
 			const payload = await capturePayload({ messages: toolTurn(model) }, model);

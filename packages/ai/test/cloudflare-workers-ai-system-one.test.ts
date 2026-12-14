@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createModels } from "../src/models.ts";
-import { getBuiltinClassifierModel } from "../src/providers/all.ts";
+import { getBuiltinClassifierModels } from "../src/providers/all.ts";
 import { cloudflareWorkersAIProvider } from "../src/providers/cloudflare-workers-ai.ts";
 import type { ClassifierContext } from "../src/types.ts";
 
@@ -64,9 +64,10 @@ const clefOutput = {
 function setup() {
 	const models = createModels();
 	models.setProvider(cloudflareWorkersAIProvider());
-	const jev = models.getModelOfType("classifier", "cloudflare-workers-ai", "typesafe/jev");
+	const classifiers = models.getModelsOfType("classifier", "cloudflare-workers-ai");
+	const jev = classifiers.find((m) => m.id === "typesafe/jev");
 	if (!jev) throw new Error("missing Cloudflare Jev model");
-	return { models, jev };
+	return { models, classifiers, jev };
 }
 
 const auth = { apiKey: "cf-key", env: { CLOUDFLARE_ACCOUNT_ID: "account-id" } };
@@ -74,9 +75,9 @@ const auth = { apiKey: "cf-key", env: { CLOUDFLARE_ACCOUNT_ID: "account-id" } };
 describe("Cloudflare Workers AI System One", () => {
 	it("exposes Jev only through classifier catalog accessors", () => {
 		const { models, jev } = setup();
-		expect(jev).toEqual(getBuiltinClassifierModel("cloudflare-workers-ai", "typesafe/jev"));
+		expect(getBuiltinClassifierModels("cloudflare-workers-ai")).toContainEqual(jev);
 		expect(jev).toMatchObject({ type: "classifier", api: "cloudflare-workers-ai-system-one" });
-		expect(models.getModel("cloudflare-workers-ai", "typesafe/jev")).toBeUndefined();
+		expect(models.getModel("cloudflare-workers-ai", jev.id)).toBeUndefined();
 	});
 
 	it("runs Jev through the account-scoped /ai/run endpoint", async () => {
@@ -108,8 +109,8 @@ describe("Cloudflare Workers AI System One", () => {
 		["@cf/cloudflare/clef-flash", 0.038],
 		["@cf/cloudflare/clef-omni", 0.15],
 	])("runs %s through /ai/run and parses its direct output", async (id, inputPrice) => {
-		const { models } = setup();
-		const clef = models.getModelOfType("classifier", "cloudflare-workers-ai", id);
+		const { models, classifiers } = setup();
+		const clef = classifiers.find((m) => m.id === id);
 		if (!clef) throw new Error(`missing Cloudflare ${id} model`);
 		const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
 			const payload = JSON.parse(String(init?.body)) as {
@@ -133,8 +134,8 @@ describe("Cloudflare Workers AI System One", () => {
 	});
 
 	it("sends images to Clef as data URLs", async () => {
-		const { models } = setup();
-		const clef = models.getModelOfType("classifier", "cloudflare-workers-ai", "@cf/cloudflare/clef");
+		const { models, classifiers } = setup();
+		const clef = classifiers.find((m) => m.id === "@cf/cloudflare/clef");
 		if (!clef) throw new Error("missing Cloudflare Clef model");
 		const bodies: Array<{ model: string; input: Record<string, unknown> }> = [];
 		const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
@@ -165,8 +166,8 @@ describe("Cloudflare Workers AI System One", () => {
 	});
 
 	it("reads the image form from compat before the model ID", async () => {
-		const { models, jev } = setup();
-		const clef = models.getModelOfType("classifier", "cloudflare-workers-ai", "@cf/cloudflare/clef");
+		const { models, classifiers, jev } = setup();
+		const clef = classifiers.find((m) => m.id === "@cf/cloudflare/clef");
 		expect(clef?.compat).toEqual({ imageInput: "images" });
 		expect(jev.compat).toEqual({ imageInput: "assets" });
 		const bodies: Array<{ input: Record<string, unknown> }> = [];
@@ -187,8 +188,8 @@ describe("Cloudflare Workers AI System One", () => {
 	});
 
 	it("rejects more than four images for Clef before sending", async () => {
-		const { models } = setup();
-		const clef = models.getModelOfType("classifier", "cloudflare-workers-ai", "@cf/cloudflare/clef-flash");
+		const { models, classifiers } = setup();
+		const clef = classifiers.find((m) => m.id === "@cf/cloudflare/clef-flash");
 		if (!clef) throw new Error("missing Cloudflare Clef Flash model");
 		const fetch = vi.fn(async () => Response.json({ result: clefOutput, success: true }));
 		const image = { type: "image" as const, data: "cG5n", mimeType: "image/png" };
@@ -203,8 +204,8 @@ describe("Cloudflare Workers AI System One", () => {
 	});
 
 	it.each(["typesafe/jev", "typesafe/jev-1.14.0"])("sends images to %s as System One assets", async (id) => {
-		const { models } = setup();
-		const jev = models.getModelOfType("classifier", "cloudflare-workers-ai", id);
+		const { models, classifiers } = setup();
+		const jev = classifiers.find((m) => m.id === id);
 		if (!jev) throw new Error(`missing Cloudflare ${id} model`);
 		const bodies: Array<{ model: string; input: Record<string, unknown> }> = [];
 		const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {

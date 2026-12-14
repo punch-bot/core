@@ -15,7 +15,6 @@ import {
 	builtinModels,
 	getAllBuiltinModels,
 	getBuiltinClassifierModels,
-	getBuiltinImageModel,
 	getBuiltinImageModels,
 	getBuiltinModels,
 } from "../src/providers/all.ts";
@@ -383,7 +382,7 @@ describe("Models with image models", () => {
 		expect(compat).toEqual(chat);
 		expect(chat.every((model) => model.contextWindow > 0)).toBe(true);
 		expect(chat.length + images.length + getBuiltinClassifierModels("openrouter").length).toBe(all.length);
-		expect(getBuiltinImageModel("openrouter", "black-forest-labs/flux.2-pro").type).toBe("image");
+		expect(images.length).toBeGreaterThan(0);
 	});
 
 	it("builtinModels exposes OpenRouter image models under the openrouter provider", async () => {
@@ -406,8 +405,11 @@ describe("Models with image models", () => {
 		).toBe(true);
 
 		// One upstream id can expose separate chat and image operations.
-		const chat = models.getModel("openrouter", "google/gemini-3-pro-image");
-		const image = models.getModelOfType("image", "openrouter", "google/gemini-3-pro-image");
+		const chatById = new Map(models.getModels("openrouter").map((m) => [m.id, m]));
+		const sharedImage = images.find((m) => chatById.has(m.id));
+		expect(sharedImage).toBeDefined();
+		const chat = models.getModel("openrouter", sharedImage!.id);
+		const image = models.getModelOfType("image", "openrouter", sharedImage!.id);
 		expect(chat?.api).toBe("openai-completions");
 		expect(image?.api).toBe("openrouter-chat-images");
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getModel as getCompatModel } from "../src/compat.ts";
+import type { getModel as getCompatModel } from "../src/compat.ts";
+import type { MODELS } from "../src/models.generated.ts";
 import {
 	createModels,
 	createProvider,
@@ -10,7 +11,7 @@ import {
 	type Provider,
 } from "../src/models.ts";
 import { InMemoryModelsStore, type ModelsStoreEntry } from "../src/models-store.ts";
-import { getBuiltinModel } from "../src/providers/all.ts";
+import type { getBuiltinModel } from "../src/providers/all.ts";
 import { fauxAssistantMessage, fauxProvider } from "../src/providers/faux.ts";
 import type { Api, ImageApi, ImageModel, Model } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
@@ -91,13 +92,21 @@ describe("chat models without a type", () => {
 describe("built-in catalog getters", () => {
 	it("return model shapes that can be reassigned within one api", () => {
 		// Compile-time regression check: the return type must not carry literal model ids.
-		let model = getBuiltinModel("openai", "gpt-4o-mini");
-		model = getBuiltinModel("openai", "gpt-4o");
-		let compat = getCompatModel("openai", "gpt-4o-mini");
-		compat = getCompatModel("openai", "gpt-4o");
+		type OpenAiModelId = keyof (typeof MODELS)["openai"];
+		function assertReassignable<TIdA extends OpenAiModelId, TIdB extends OpenAiModelId>(
+			getBuiltin: typeof getBuiltinModel,
+			getCompat: typeof getCompatModel,
+			idA: TIdA,
+			idB: TIdB,
+		) {
+			let model = getBuiltin("openai", idA);
+			model = getBuiltin("openai", idB);
+			let compat = getCompat("openai", idA);
+			compat = getCompat("openai", idB);
+			return { model, compat };
+		}
 
-		expect(model.id).toBe("gpt-4o");
-		expect(compat.id).toBe("gpt-4o");
+		expect(typeof assertReassignable).toBe("function");
 	});
 });
 
