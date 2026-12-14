@@ -167,8 +167,10 @@ describe("AI Providers Empty Message Tests", () => {
 	});
 
 	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Completions Provider Empty Messages", () => {
-		const llm = pickLiveModel("openai", { api: "openai-responses", reasoning: false });
-		if (!llm) return;
+		const selected = pickLiveModel("openai", { api: "openai-responses", reasoning: false });
+		if (!selected) return;
+		const { compat: _compat, ...baseModel } = selected;
+		const llm: Model<"openai-completions"> = { ...baseModel, api: "openai-completions" };
 
 		it("should handle empty content array", { retry: 3, timeout: 30000 }, async () => {
 			await testEmptyMessage(llm);
@@ -400,7 +402,7 @@ describe("AI Providers Empty Message Tests", () => {
 	});
 
 	describe.skipIf(!process.env.BASETEN_API_KEY)("Baseten Provider Empty Messages", () => {
-		const llm = pickLiveModel("baseten");
+		const llm = pickLiveModel("baseten", { reasoning: true });
 		if (!llm) return;
 		const options = { reasoningEffort: "high" } satisfies StreamOptionsWithExtras;
 
@@ -760,110 +762,54 @@ describe("AI Providers Empty Message Tests", () => {
 		);
 	});
 
-	describe("GitHub Copilot Provider Empty Messages", () => {
-		it.skipIf(!githubCopilotToken)(
-			"claude-haiku-4.5 - should handle empty content array",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
-				await testEmptyMessage(llm, { apiKey: githubCopilotToken });
-			},
-		);
+	describe.each(["anthropic-messages", "openai-responses"] as const)("GitHub Copilot (%s)", (api) => {
+		it.skipIf(!githubCopilotToken)("should handle empty content array", { retry: 3, timeout: 30000 }, async () => {
+			const llm = requireLiveModel("github-copilot", { api });
+			await testEmptyMessage(llm, { apiKey: githubCopilotToken });
+		});
+
+		it.skipIf(!githubCopilotToken)("should handle empty string content", { retry: 3, timeout: 30000 }, async () => {
+			const llm = requireLiveModel("github-copilot", { api });
+			await testEmptyStringMessage(llm, { apiKey: githubCopilotToken });
+		});
 
 		it.skipIf(!githubCopilotToken)(
-			"claude-haiku-4.5 - should handle empty string content",
+			"should handle whitespace-only content",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
-				await testEmptyStringMessage(llm, { apiKey: githubCopilotToken });
-			},
-		);
-
-		it.skipIf(!githubCopilotToken)(
-			"claude-haiku-4.5 - should handle whitespace-only content",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
+				const llm = requireLiveModel("github-copilot", { api });
 				await testWhitespaceOnlyMessage(llm, { apiKey: githubCopilotToken });
 			},
 		);
 
 		it.skipIf(!githubCopilotToken)(
-			"claude-haiku-4.5 - should handle empty assistant message in conversation",
+			"should handle empty assistant message in conversation",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
-				await testEmptyAssistantMessage(llm, { apiKey: githubCopilotToken });
-			},
-		);
-
-		it.skipIf(!githubCopilotToken)(
-			"claude-sonnet-4 - should handle empty content array",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
-				await testEmptyMessage(llm, { apiKey: githubCopilotToken });
-			},
-		);
-
-		it.skipIf(!githubCopilotToken)(
-			"claude-sonnet-4 - should handle empty string content",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
-				await testEmptyStringMessage(llm, { apiKey: githubCopilotToken });
-			},
-		);
-
-		it.skipIf(!githubCopilotToken)(
-			"claude-sonnet-4 - should handle whitespace-only content",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
-				await testWhitespaceOnlyMessage(llm, { apiKey: githubCopilotToken });
-			},
-		);
-
-		it.skipIf(!githubCopilotToken)(
-			"claude-sonnet-4 - should handle empty assistant message in conversation",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
+				const llm = requireLiveModel("github-copilot", { api });
 				await testEmptyAssistantMessage(llm, { apiKey: githubCopilotToken });
 			},
 		);
 	});
 
 	describe("OpenAI Codex Provider Empty Messages", () => {
-		it.skipIf(!openaiCodexToken)(
-			"gpt-6.1-sol - should handle empty content array",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("openai-codex");
-				await testEmptyMessage(llm, { apiKey: openaiCodexToken });
-			},
-		);
+		it.skipIf(!openaiCodexToken)("should handle empty content array", { retry: 3, timeout: 30000 }, async () => {
+			const llm = requireLiveModel("openai-codex");
+			await testEmptyMessage(llm, { apiKey: openaiCodexToken });
+		});
+
+		it.skipIf(!openaiCodexToken)("should handle empty string content", { retry: 3, timeout: 30000 }, async () => {
+			const llm = requireLiveModel("openai-codex");
+			await testEmptyStringMessage(llm, { apiKey: openaiCodexToken });
+		});
+
+		it.skipIf(!openaiCodexToken)("should handle whitespace-only content", { retry: 3, timeout: 30000 }, async () => {
+			const llm = requireLiveModel("openai-codex");
+			await testWhitespaceOnlyMessage(llm, { apiKey: openaiCodexToken });
+		});
 
 		it.skipIf(!openaiCodexToken)(
-			"gpt-6.1-sol - should handle empty string content",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("openai-codex");
-				await testEmptyStringMessage(llm, { apiKey: openaiCodexToken });
-			},
-		);
-
-		it.skipIf(!openaiCodexToken)(
-			"gpt-6.1-sol - should handle whitespace-only content",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const llm = requireLiveModel("openai-codex");
-				await testWhitespaceOnlyMessage(llm, { apiKey: openaiCodexToken });
-			},
-		);
-
-		it.skipIf(!openaiCodexToken)(
-			"gpt-6.1-sol - should handle empty assistant message in conversation",
+			"should handle empty assistant message in conversation",
 			{ retry: 3, timeout: 30000 },
 			async () => {
 				const llm = requireLiveModel("openai-codex");

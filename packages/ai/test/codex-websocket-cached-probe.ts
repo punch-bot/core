@@ -164,7 +164,7 @@ function percentile(values: number[], p: number): number {
 
 async function main(): Promise<void> {
 	const args = parseArgs(process.argv.slice(2));
-	const model = requireLiveModelForApi("openai-codex", "openai-codex-responses");
+	const model = requireLiveModelForApi("openai-codex", "openai-codex-responses", (m) => m.reasoning, "reasoning");
 	const modelWithMaxTokens = { ...model, maxTokens: args.maxTokens };
 	const modelRuntime = await ModelRuntime.create();
 	const apiKey =
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
 	const elapsed: number[] = [];
 	resetOpenAICodexWebSocketDebugStats(args.sessionId);
 
-	console.log(`provider openai-codex, model gpt-6.1-sol`);
+	console.log(`provider ${model.provider}, model ${model.id}`);
 	console.log(`sessionId ${args.sessionId}`);
 	console.log(
 		`turns ${args.turns}, transport ${args.transport}, reasoning ${args.reasoning}, maxTokens ${args.maxTokens}`,

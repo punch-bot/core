@@ -349,8 +349,8 @@ async function multiTurn<TApi extends Api>(model: Model<TApi>, options?: StreamO
 }
 
 describe("Generate E2E Tests", () => {
-	describe.skipIf(!process.env.GEMINI_API_KEY)("Gemini Provider (gemini-2.5-flash)", () => {
-		const llm = pickLiveModel("google");
+	describe.skipIf(!process.env.GEMINI_API_KEY)("Gemini Provider", () => {
+		const llm = pickLiveModel("google", { reasoning: true, image: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -378,13 +378,13 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe("Google Vertex Provider (gemini-3-flash-preview)", () => {
+	describe("Google Vertex Provider", () => {
 		const vertexProject = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
 		const vertexLocation = process.env.GOOGLE_CLOUD_LOCATION;
 		const vertexApiKey = process.env.GOOGLE_CLOUD_API_KEY;
 		const isVertexConfigured = Boolean(vertexProject && vertexLocation);
 		const vertexOptions = { project: vertexProject, location: vertexLocation } as const;
-		const llm = pickLiveModel("google-vertex");
+		const llm = pickLiveModel("google-vertex", { reasoning: true, image: true });
 		if (!llm) return;
 
 		it.skipIf(!isVertexConfigured)("should complete basic text generation", { retry: 3 }, async () => {
@@ -424,12 +424,14 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Completions Provider (gpt-4o-mini)", () => {
-		const { compat: _compat, ...baseModel } = requireLiveModel("openai", {
+	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Completions Provider", () => {
+		const selected = pickLiveModel("openai", {
 			api: "openai-responses",
 			reasoning: false,
+			image: true,
 		});
-		void _compat;
+		if (!selected) return;
+		const { compat: _compat, ...baseModel } = selected;
 		const llm: Model<"openai-completions"> = {
 			...baseModel,
 			api: "openai-completions",
@@ -452,8 +454,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.DEEPSEEK_API_KEY)("DeepSeek Provider (deepseek-flash via OpenAI Completions)", () => {
-		const llm = pickLiveModel("deepseek");
+	describe.skipIf(!process.env.DEEPSEEK_API_KEY)("DeepSeek Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("deepseek", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -477,8 +479,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Responses Provider (gpt-5.4)", () => {
-		const llm = pickLiveModel("openai", { api: "openai-responses", reasoning: true });
+	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Responses Provider", () => {
+		const llm = pickLiveModel("openai", { api: "openai-responses", reasoning: true, image: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -506,8 +508,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.ANTHROPIC_API_KEY)("Anthropic Provider (claude-haiku-4-5)", () => {
-		const model = pickLiveModel("anthropic", { api: "anthropic-messages" });
+	describe.skipIf(!process.env.ANTHROPIC_API_KEY)("Anthropic Provider", () => {
+		const model = pickLiveModel("anthropic", { api: "anthropic-messages", reasoning: true, image: true });
 		if (!model) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -527,8 +529,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!hasAzureOpenAICredentials())("Azure OpenAI Responses Provider (gpt-4o-mini)", () => {
-		const llm = pickLiveModel("azure");
+	describe.skipIf(!hasAzureOpenAICredentials())("Azure OpenAI Responses Provider", () => {
+		const llm = pickLiveModel("azure", { image: true });
 		if (!llm) return;
 		const azureDeploymentName = resolveAzureDeploymentName(llm.id);
 		const azureOptions = azureDeploymentName ? { azureDeploymentName } : {};
@@ -550,8 +552,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.XAI_API_KEY)("xAI Provider (grok-4.7 via OpenAI Responses)", () => {
-		const llm = pickLiveModel("xai");
+	describe.skipIf(!process.env.XAI_API_KEY)("xAI Provider (OpenAI Responses)", () => {
+		const llm = pickLiveModel("xai", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -575,8 +577,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.GROQ_API_KEY)("Groq Provider (gpt-oss-20b via OpenAI Completions)", () => {
-		const llm = pickLiveModel("groq");
+	describe.skipIf(!process.env.GROQ_API_KEY)("Groq Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("groq", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -600,8 +602,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.CEREBRAS_API_KEY)("Cerebras Provider (gpt-oss-120b via OpenAI Completions)", () => {
-		const llm = pickLiveModel("cerebras");
+	describe.skipIf(!process.env.CEREBRAS_API_KEY)("Cerebras Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("cerebras", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -625,66 +627,60 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!hasCloudflareWorkersAICredentials())(
-		"Cloudflare Workers AI Provider (Kimi K2.6 via OpenAI Completions)",
-		() => {
-			const llm = pickLiveModel("cloudflare-workers-ai");
-			if (!llm) return;
+	describe.skipIf(!hasCloudflareWorkersAICredentials())("Cloudflare Workers AI Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("cloudflare-workers-ai", { reasoning: true });
+		if (!llm) return;
 
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
 
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
 
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
 
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, { reasoningEffort: "medium" });
-			});
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, { reasoningEffort: "medium" });
+		});
 
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, { reasoningEffort: "medium" });
-			});
-		},
-	);
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, { reasoningEffort: "medium" });
+		});
+	});
 
-	describe.skipIf(!hasCloudflareAiGatewayCredentials())(
-		"Cloudflare AI Gateway → Workers AI (Kimi K2.6 via /compat)",
-		() => {
-			const llm = pickLiveModel("cloudflare-ai-gateway", { idPrefix: "workers-ai/" });
-			if (!llm) return;
+	describe.skipIf(!hasCloudflareAiGatewayCredentials())("Cloudflare AI Gateway → Workers AI", () => {
+		const llm = pickLiveModel("cloudflare-ai-gateway", { idPrefix: "workers-ai/", reasoning: true });
+		if (!llm) return;
 
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
 
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
 
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
 
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, { reasoningEffort: "medium" });
-			});
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, { reasoningEffort: "medium" });
+		});
 
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, { reasoningEffort: "medium" });
-			});
-		},
-	);
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, { reasoningEffort: "medium" });
+		});
+	});
 
 	describe.skipIf(!hasCloudflareAiGatewayCredentials() || !process.env.OPENAI_API_KEY)(
-		"Cloudflare AI Gateway → OpenAI BYOK (gpt-5.1 via /openai responses)",
+		"Cloudflare AI Gateway → OpenAI BYOK",
 		() => {
-			const llm = pickLiveModel("cloudflare-ai-gateway", { api: "openai-responses" });
+			const llm = pickLiveModel("cloudflare-ai-gateway", { api: "openai-responses", reasoning: true });
 			if (!llm) return;
 			const options = { headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` } };
 			const thinkingOptions = {
@@ -716,9 +712,9 @@ describe("Generate E2E Tests", () => {
 	);
 
 	describe.skipIf(!hasCloudflareAiGatewayCredentials() || !process.env.ANTHROPIC_API_KEY)(
-		"Cloudflare AI Gateway → Anthropic BYOK (claude-sonnet-4-5 via /anthropic messages)",
+		"Cloudflare AI Gateway → Anthropic BYOK",
 		() => {
-			const llm = pickLiveModel("cloudflare-ai-gateway", { api: "anthropic-messages" });
+			const llm = pickLiveModel("cloudflare-ai-gateway", { api: "anthropic-messages", reasoning: true });
 			if (!llm) return;
 			const options = { headers: { Authorization: `Bearer ${process.env.ANTHROPIC_API_KEY}` } };
 			const thinkingOptions = {
@@ -749,8 +745,8 @@ describe("Generate E2E Tests", () => {
 		},
 	);
 
-	describe.skipIf(!process.env.HF_TOKEN)("Hugging Face Provider (Kimi-K2.5 via OpenAI Completions)", () => {
-		const llm = pickLiveModel("huggingface");
+	describe.skipIf(!process.env.HF_TOKEN)("Hugging Face Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("huggingface", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -774,8 +770,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.TOGETHER_API_KEY)("Together AI Provider (Kimi-K3 via OpenAI Completions)", () => {
-		const llm = pickLiveModel("together");
+	describe.skipIf(!process.env.TOGETHER_API_KEY)("Together AI Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("together", { reasoning: true, image: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -803,8 +799,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.BASETEN_API_KEY)("Baseten Provider (GLM 5.2 via OpenAI Completions)", () => {
-		const llm = pickLiveModel("baseten");
+	describe.skipIf(!process.env.BASETEN_API_KEY)("Baseten Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("baseten", { reasoning: true });
 		if (!llm) return;
 		const options = { reasoningEffort: "high" } satisfies StreamOptionsWithExtras;
 
@@ -829,8 +825,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.NVIDIA_API_KEY)("NVIDIA NIM Provider (Nemotron 3.5 Super VL)", () => {
-		const llm = pickLiveModel("nvidia");
+	describe.skipIf(!process.env.NVIDIA_API_KEY)("NVIDIA NIM Provider", () => {
+		const llm = pickLiveModel("nvidia", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -854,8 +850,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.OPENROUTER_API_KEY)("OpenRouter Provider (glm-4.5v via OpenAI Completions)", () => {
-		const llm = pickLiveModel("openrouter", { idPrefix: "z-ai/" });
+	describe.skipIf(!process.env.OPENROUTER_API_KEY)("OpenRouter Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("openrouter", { idPrefix: "z-ai/", reasoning: true, image: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -883,92 +879,83 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.AI_GATEWAY_API_KEY)(
-		"Vercel AI Gateway Provider (google/gemini-2.5-flash via Anthropic Messages)",
-		() => {
-			const llm = pickLiveModel("vercel-ai-gateway", { idPrefix: "google/" });
-			if (!llm) return;
+	describe.skipIf(!process.env.AI_GATEWAY_API_KEY)("Vercel AI Gateway Provider (google)", () => {
+		const llm = pickLiveModel("vercel-ai-gateway", { idPrefix: "google/", image: true });
+		if (!llm) return;
 
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
 
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
 
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
 
-			it("should handle image input", { retry: 3 }, async () => {
-				await handleImage(llm);
-			});
+		it("should handle image input", { retry: 3 }, async () => {
+			await handleImage(llm);
+		});
 
-			it("should handle multi-turn with tools", { retry: 3 }, async () => {
-				await multiTurn(llm);
-			});
-		},
-	);
+		it("should handle multi-turn with tools", { retry: 3 }, async () => {
+			await multiTurn(llm);
+		});
+	});
 
-	describe.skipIf(!process.env.AI_GATEWAY_API_KEY)(
-		"Vercel AI Gateway Provider (anthropic/claude-opus-4.5 via Anthropic Messages)",
-		() => {
-			const llm = pickLiveModel("vercel-ai-gateway", { idPrefix: "anthropic/" });
-			if (!llm) return;
+	describe.skipIf(!process.env.AI_GATEWAY_API_KEY)("Vercel AI Gateway Provider (anthropic)", () => {
+		const llm = pickLiveModel("vercel-ai-gateway", { idPrefix: "anthropic/", image: true });
+		if (!llm) return;
 
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
 
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
 
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
 
-			it("should handle image input", { retry: 3 }, async () => {
-				await handleImage(llm);
-			});
+		it("should handle image input", { retry: 3 }, async () => {
+			await handleImage(llm);
+		});
 
-			it("should handle multi-turn with tools", { retry: 3 }, async () => {
-				await multiTurn(llm);
-			});
-		},
-	);
+		it("should handle multi-turn with tools", { retry: 3 }, async () => {
+			await multiTurn(llm);
+		});
+	});
 
-	describe.skipIf(!process.env.AI_GATEWAY_API_KEY)(
-		"Vercel AI Gateway Provider (openai/gpt-5.1-codex-max via Anthropic Messages)",
-		() => {
-			const llm = pickLiveModel("vercel-ai-gateway", { idPrefix: "openai/" });
-			if (!llm) return;
+	describe.skipIf(!process.env.AI_GATEWAY_API_KEY)("Vercel AI Gateway Provider (openai)", () => {
+		const llm = pickLiveModel("vercel-ai-gateway", { idPrefix: "openai/", image: true });
+		if (!llm) return;
 
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
 
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
 
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
 
-			it("should handle image input", { retry: 3 }, async () => {
-				await handleImage(llm);
-			});
+		it("should handle image input", { retry: 3 }, async () => {
+			await handleImage(llm);
+		});
 
-			it("should handle multi-turn with tools", { retry: 3 }, async () => {
-				await multiTurn(llm);
-			});
-		},
-	);
+		it("should handle multi-turn with tools", { retry: 3 }, async () => {
+			await multiTurn(llm);
+		});
+	});
 
-	describe.skipIf(!process.env.ZAI_API_KEY)("zAI Provider (glm-5.4 via OpenAI Completions)", () => {
-		const llm = pickLiveModel("zai");
+	describe.skipIf(!process.env.ZAI_API_KEY)("zAI Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("zai", { reasoning: true, image: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -996,8 +983,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.MISTRAL_API_KEY)("Mistral Provider (mistral-medium-latest)", () => {
-		const llm = pickLiveModel("mistral");
+	describe.skipIf(!process.env.MISTRAL_API_KEY)("Mistral Provider", () => {
+		const llm = pickLiveModel("mistral", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -1013,18 +1000,16 @@ describe("Generate E2E Tests", () => {
 		});
 
 		it("should handle thinking mode", { retry: 3 }, async () => {
-			const llm = requireLiveModel("mistral");
 			await handleThinking(llm, { reasoningEffort: "high" });
 		});
 
 		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-			const llm = requireLiveModel("mistral");
 			await multiTurn(llm, { reasoningEffort: "high" });
 		});
 	});
 
-	describe.skipIf(!process.env.MISTRAL_API_KEY)("Mistral Provider (ministral-14b-latest with image support)", () => {
-		const llm = pickLiveModel("mistral");
+	describe.skipIf(!process.env.MISTRAL_API_KEY)("Mistral Provider (image input)", () => {
+		const llm = pickLiveModel("mistral", { image: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -1044,8 +1029,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.MINIMAX_API_KEY)("MiniMax Provider (MiniMax-M2.7 via Anthropic Messages)", () => {
-		const llm = pickLiveModel("minimax");
+	describe.skipIf(!process.env.MINIMAX_API_KEY)("MiniMax Provider (Anthropic Messages)", () => {
+		const llm = pickLiveModel("minimax", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -1069,36 +1054,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.KIMI_API_KEY)(
-		"Kimi For Coding Provider (kimi-for-coding via OpenAI Completions)",
-		() => {
-			const llm = pickLiveModel("kimi-coding");
-			if (!llm) return;
-
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
-
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
-
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
-
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 });
-			});
-
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 });
-			});
-		},
-	);
-
-	describe.skipIf(!process.env.META_API_KEY)("Meta Provider (muse-spark-1.3 via OpenAI Responses)", () => {
-		const llm = pickLiveModel("meta");
+	describe.skipIf(!process.env.KIMI_API_KEY)("Kimi For Coding Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("kimi-coding", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -1122,200 +1079,33 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.XIAOMI_API_KEY)(
-		"Xiaomi MiMo (API billing) Provider (Xiaomi MiMo-V2.6-Pro via Anthropic Messages)",
-		() => {
-			const llm = pickLiveModel("xiaomi");
-			if (!llm) return;
-			const thinkingOptions = {
-				thinkingEnabled: true,
-				reasoningEffort: "high",
-			} satisfies StreamOptionsWithExtras;
+	describe.skipIf(!process.env.META_API_KEY)("Meta Provider (OpenAI Responses)", () => {
+		const llm = pickLiveModel("meta", { reasoning: true });
+		if (!llm) return;
 
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
 
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
 
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
 
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, thinkingOptions);
-			});
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 });
+		});
 
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, thinkingOptions);
-			});
-		},
-	);
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 });
+		});
+	});
 
-	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_CN_API_KEY)(
-		"Xiaomi MiMo Token Plan Provider (Xiaomi MiMo-V2.6-Pro via Anthropic Messages, CN region)",
-		() => {
-			const llm = pickLiveModel("xiaomi-token-plan-cn");
-			if (!llm) return;
-			const thinkingOptions = {
-				thinkingEnabled: true,
-				reasoningEffort: "high",
-			} satisfies StreamOptionsWithExtras;
-
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
-
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
-
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
-
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, thinkingOptions);
-			});
-
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, thinkingOptions);
-			});
-		},
-	);
-
-	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_AMS_API_KEY)(
-		"Xiaomi MiMo Token Plan Provider (Xiaomi MiMo-V2.6-Pro via Anthropic Messages, AMS region)",
-		() => {
-			const llm = pickLiveModel("xiaomi-token-plan-ams");
-			if (!llm) return;
-			const thinkingOptions = {
-				thinkingEnabled: true,
-				reasoningEffort: "high",
-			} satisfies StreamOptionsWithExtras;
-
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
-
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
-
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
-
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, thinkingOptions);
-			});
-
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, thinkingOptions);
-			});
-		},
-	);
-
-	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_SGP_API_KEY)(
-		"Xiaomi MiMo Token Plan Provider (Xiaomi MiMo-V2.6-Pro via Anthropic Messages, SGP region)",
-		() => {
-			const llm = pickLiveModel("xiaomi-token-plan-sgp");
-			if (!llm) return;
-			const thinkingOptions = {
-				thinkingEnabled: true,
-				reasoningEffort: "high",
-			} satisfies StreamOptionsWithExtras;
-
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
-
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
-
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
-
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, thinkingOptions);
-			});
-
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, thinkingOptions);
-			});
-		},
-	);
-
-	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_API_KEY)(
-		"Qwen Token Plan Provider (Qwen3.7-Max, international)",
-		() => {
-			const llm = pickLiveModel("qwen-token-plan");
-			if (!llm) return;
-			const thinkingOptions = {
-				thinkingEnabled: true,
-				reasoningEffort: "high",
-			} satisfies StreamOptionsWithExtras;
-
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
-
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
-
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
-
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, thinkingOptions);
-			});
-
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, thinkingOptions);
-			});
-		},
-	);
-
-	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_API_KEY)(
-		"Qwen Token Plan Individual Provider (Qwen3.8-Max, international)",
-		() => {
-			const llm = pickLiveModel("qwen-token-plan-individual");
-			if (!llm) return;
-			const thinkingOptions = {
-				thinkingEnabled: true,
-				reasoningEffort: "high",
-			} satisfies StreamOptionsWithExtras;
-
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
-
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
-
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
-
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, thinkingOptions);
-			});
-
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, thinkingOptions);
-			});
-		},
-	);
-
-	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_CN_API_KEY)("Qwen Token Plan Provider (Qwen3.7-Max, CN region)", () => {
-		const llm = pickLiveModel("qwen-token-plan-cn");
+	describe.skipIf(!process.env.XIAOMI_API_KEY)("Xiaomi MiMo (API billing) Provider (Anthropic Messages)", () => {
+		const llm = pickLiveModel("xiaomi", { reasoning: true });
 		if (!llm) return;
 		const thinkingOptions = {
 			thinkingEnabled: true,
@@ -1343,40 +1133,211 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_CN_API_KEY)(
-		"Qwen Token Plan Individual Provider (Qwen3.8-Max, CN region)",
-		() => {
-			const llm = pickLiveModel("qwen-token-plan-individual-cn");
-			if (!llm) return;
-			const thinkingOptions = {
-				thinkingEnabled: true,
-				reasoningEffort: "high",
-			} satisfies StreamOptionsWithExtras;
+	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_CN_API_KEY)("Xiaomi MiMo Token Plan Provider (CN region)", () => {
+		const llm = pickLiveModel("xiaomi-token-plan-cn", { reasoning: true });
+		if (!llm) return;
+		const thinkingOptions = {
+			thinkingEnabled: true,
+			reasoningEffort: "high",
+		} satisfies StreamOptionsWithExtras;
 
-			it("should complete basic text generation", { retry: 3 }, async () => {
-				await basicTextGeneration(llm);
-			});
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
 
-			it("should handle tool calling", { retry: 3 }, async () => {
-				await handleToolCall(llm);
-			});
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
 
-			it("should handle streaming", { retry: 3 }, async () => {
-				await handleStreaming(llm);
-			});
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
 
-			it("should handle thinking mode", { retry: 3 }, async () => {
-				await handleThinking(llm, thinkingOptions);
-			});
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, thinkingOptions);
+		});
 
-			it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
-				await multiTurn(llm, thinkingOptions);
-			});
-		},
-	);
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, thinkingOptions);
+		});
+	});
 
-	describe.skipIf(!process.env.ANT_LING_API_KEY)("Ant Ling Provider (Ling 3.1 Flash via OpenAI Completions)", () => {
-		const llm = pickLiveModel("ant-ling");
+	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_AMS_API_KEY)("Xiaomi MiMo Token Plan Provider (AMS region)", () => {
+		const llm = pickLiveModel("xiaomi-token-plan-ams", { reasoning: true });
+		if (!llm) return;
+		const thinkingOptions = {
+			thinkingEnabled: true,
+			reasoningEffort: "high",
+		} satisfies StreamOptionsWithExtras;
+
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
+
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
+
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
+
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, thinkingOptions);
+		});
+
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, thinkingOptions);
+		});
+	});
+
+	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_SGP_API_KEY)("Xiaomi MiMo Token Plan Provider (SGP region)", () => {
+		const llm = pickLiveModel("xiaomi-token-plan-sgp", { reasoning: true });
+		if (!llm) return;
+		const thinkingOptions = {
+			thinkingEnabled: true,
+			reasoningEffort: "high",
+		} satisfies StreamOptionsWithExtras;
+
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
+
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
+
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
+
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, thinkingOptions);
+		});
+
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, thinkingOptions);
+		});
+	});
+
+	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_API_KEY)("Qwen Token Plan Provider (international)", () => {
+		const llm = pickLiveModel("qwen-token-plan", { reasoning: true });
+		if (!llm) return;
+		const thinkingOptions = {
+			thinkingEnabled: true,
+			reasoningEffort: "high",
+		} satisfies StreamOptionsWithExtras;
+
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
+
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
+
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
+
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, thinkingOptions);
+		});
+
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, thinkingOptions);
+		});
+	});
+
+	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_API_KEY)("Qwen Token Plan Individual Provider (international)", () => {
+		const llm = pickLiveModel("qwen-token-plan-individual", { reasoning: true });
+		if (!llm) return;
+		const thinkingOptions = {
+			thinkingEnabled: true,
+			reasoningEffort: "high",
+		} satisfies StreamOptionsWithExtras;
+
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
+
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
+
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
+
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, thinkingOptions);
+		});
+
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, thinkingOptions);
+		});
+	});
+
+	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_CN_API_KEY)("Qwen Token Plan Provider (CN)", () => {
+		const llm = pickLiveModel("qwen-token-plan-cn", { reasoning: true });
+		if (!llm) return;
+		const thinkingOptions = {
+			thinkingEnabled: true,
+			reasoningEffort: "high",
+		} satisfies StreamOptionsWithExtras;
+
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
+
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
+
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
+
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, thinkingOptions);
+		});
+
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, thinkingOptions);
+		});
+	});
+
+	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_CN_API_KEY)("Qwen Token Plan Individual Provider (CN)", () => {
+		const llm = pickLiveModel("qwen-token-plan-individual-cn", { reasoning: true });
+		if (!llm) return;
+		const thinkingOptions = {
+			thinkingEnabled: true,
+			reasoningEffort: "high",
+		} satisfies StreamOptionsWithExtras;
+
+		it("should complete basic text generation", { retry: 3 }, async () => {
+			await basicTextGeneration(llm);
+		});
+
+		it("should handle tool calling", { retry: 3 }, async () => {
+			await handleToolCall(llm);
+		});
+
+		it("should handle streaming", { retry: 3 }, async () => {
+			await handleStreaming(llm);
+		});
+
+		it("should handle thinking mode", { retry: 3 }, async () => {
+			await handleThinking(llm, thinkingOptions);
+		});
+
+		it("should handle multi-turn with thinking and tools", { retry: 3 }, async () => {
+			await multiTurn(llm, thinkingOptions);
+		});
+	});
+
+	describe.skipIf(!process.env.ANT_LING_API_KEY)("Ant Ling Provider (OpenAI Completions)", () => {
+		const llm = pickLiveModel("ant-ling", { reasoning: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -1401,8 +1362,13 @@ describe("Generate E2E Tests", () => {
 	// Tokens are resolved at module level (see oauthTokens above)
 	// =========================================================================
 
-	describe("Anthropic OAuth Provider (claude-sonnet-4-6)", () => {
-		const model = pickLiveModel("anthropic", { api: "anthropic-messages" });
+	describe("Anthropic OAuth Provider", () => {
+		const model = pickLiveModel("anthropic", {
+			api: "anthropic-messages",
+			reasoning: true,
+			image: true,
+			predicate: (m) => !m.compat?.forceAdaptiveThinking,
+		});
 		if (!model) return;
 
 		it.skipIf(!anthropicOAuthToken)("should complete basic text generation", { retry: 3 }, async () => {
@@ -1430,8 +1396,13 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe("Anthropic OAuth Provider (claude-opus-4-6 with adaptive thinking)", () => {
-		const model = pickLiveModel("anthropic", { api: "anthropic-messages" });
+	describe("Anthropic OAuth Provider (adaptive thinking)", () => {
+		const model = pickLiveModel("anthropic", {
+			api: "anthropic-messages",
+			reasoning: true,
+			image: true,
+			predicate: (m) => m.compat?.forceAdaptiveThinking === true,
+		});
 		if (!model) return;
 
 		it.skipIf(!anthropicOAuthToken)("should complete basic text generation", { retry: 3 }, async () => {
@@ -1467,8 +1438,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe("GitHub Copilot Provider (gpt-6-luna via OpenAI Responses)", () => {
-		const llm = pickLiveModel("github-copilot", { api: "openai-responses" });
+	describe("GitHub Copilot Provider (OpenAI Responses)", () => {
+		const llm = pickLiveModel("github-copilot", { api: "openai-responses", reasoning: true, image: true });
 		if (!llm) return;
 
 		it.skipIf(!githubCopilotToken)("should complete basic text generation", { retry: 3 }, async () => {
@@ -1496,8 +1467,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe("GitHub Copilot Provider (claude-sonnet-4 via Anthropic Messages)", () => {
-		const llm = pickLiveModel("github-copilot", { api: "anthropic-messages" });
+	describe("GitHub Copilot Provider (Anthropic Messages)", () => {
+		const llm = pickLiveModel("github-copilot", { api: "anthropic-messages", reasoning: true, image: true });
 		if (!llm) return;
 
 		it.skipIf(!githubCopilotToken)("should complete basic text generation", { retry: 3 }, async () => {
@@ -1525,8 +1496,12 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe("OpenAI Codex Provider (gpt-6.1-sol)", () => {
-		const llm = pickLiveModel("openai-codex");
+	describe("OpenAI Codex Provider", () => {
+		const llm = pickLiveModel("openai-codex", {
+			reasoning: true,
+			image: true,
+			predicate: (m) => m.thinkingLevelMap?.xhigh === "xhigh",
+		});
 		if (!llm) return;
 
 		it.skipIf(!openaiCodexToken)("should complete basic text generation", { retry: 3 }, async () => {
@@ -1554,8 +1529,12 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe("OpenAI Codex Provider (gpt-6.1-sol via WebSocket)", () => {
-		const llm = pickLiveModel("openai-codex");
+	describe("OpenAI Codex Provider (WebSocket)", () => {
+		const llm = pickLiveModel("openai-codex", {
+			reasoning: true,
+			image: true,
+			predicate: (m) => m.thinkingLevelMap?.xhigh === "xhigh",
+		});
 		if (!llm) return;
 		const wsOptions = { apiKey: openaiCodexToken, transport: "websocket" as const };
 
@@ -1584,8 +1563,8 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!hasBedrockCredentials())("Amazon Bedrock Provider (claude-sonnet-4-5)", () => {
-		const llm = pickLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
+	describe.skipIf(!hasBedrockCredentials())("Amazon Bedrock Provider", () => {
+		const llm = pickLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude", reasoning: true, image: true });
 		if (!llm) return;
 
 		it("should complete basic text generation", { retry: 3 }, async () => {
@@ -1613,8 +1592,12 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
-	describe.skipIf(!hasBedrockCredentials())("Amazon Bedrock Provider (claude-opus-4-6 interleaved thinking)", () => {
-		const llm = pickLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
+	describe.skipIf(!hasBedrockCredentials())("Amazon Bedrock Provider (adaptive thinking)", () => {
+		const llm = pickLiveModel("amazon-bedrock", {
+			idPrefix: "anthropic.claude",
+			reasoning: true,
+			predicate: (m) => m.thinkingLevelMap?.max === "max" && !m.thinkingLevelMap.xhigh,
+		});
 		if (!llm) return;
 
 		it("should use adaptive thinking without anthropic_beta", { retry: 3 }, async () => {
@@ -1633,7 +1616,7 @@ describe("Generate E2E Tests", () => {
 					tools: [calculatorTool],
 				},
 				{
-					reasoning: "xhigh",
+					reasoning: "max",
 					interleavedThinking: true,
 					onPayload: (payload) => {
 						capturedPayload = payload;
@@ -1661,11 +1644,11 @@ describe("Generate E2E Tests", () => {
 		});
 
 		it("should pass requestMetadata to the SDK payload", { retry: 3 }, async () => {
-			const llmSonnet = requireLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
+			const metadataModel = requireLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
 			let capturedPayload: unknown;
 			const metadata = { app: "pi-test", env: "ci" };
 			const response = await complete(
-				llmSonnet,
+				metadataModel,
 				{
 					messages: [
 						{
@@ -1689,10 +1672,10 @@ describe("Generate E2E Tests", () => {
 		});
 
 		it("should omit requestMetadata from payload when not provided", { retry: 3 }, async () => {
-			const llmSonnet = requireLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
+			const metadataModel = requireLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
 			let capturedPayload: unknown;
 			const response = await complete(
-				llmSonnet,
+				metadataModel,
 				{
 					messages: [
 						{

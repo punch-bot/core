@@ -100,7 +100,7 @@ async function testAbortThenNewMessage<TApi extends Api>(llm: Model<TApi>, optio
 
 describe("AI Providers Abort Tests", () => {
 	describe.skipIf(!process.env.GEMINI_API_KEY)("Google Provider Abort", () => {
-		const llm = pickLiveModel("google");
+		const llm = pickLiveModel("google", { reasoning: true });
 		if (!llm) return;
 
 		it("should abort mid-stream", { retry: 3 }, async () => {
@@ -113,11 +113,12 @@ describe("AI Providers Abort Tests", () => {
 	});
 
 	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Completions Provider Abort", () => {
-		const { compat: _compat, ...baseModel } = requireLiveModel("openai", {
+		const selected = pickLiveModel("openai", {
 			api: "openai-responses",
 			reasoning: false,
 		});
-		void _compat;
+		if (!selected) return;
+		const { compat: _compat, ...baseModel } = selected;
 		const llm: Model<"openai-completions"> = {
 			...baseModel,
 			api: "openai-completions",
@@ -161,7 +162,7 @@ describe("AI Providers Abort Tests", () => {
 	});
 
 	describe.skipIf(!process.env.ANTHROPIC_OAUTH_TOKEN)("Anthropic Provider Abort", () => {
-		const llm = pickLiveModel("anthropic", { api: "anthropic-messages" });
+		const llm = pickLiveModel("anthropic", { api: "anthropic-messages", reasoning: true });
 		if (!llm) return;
 
 		it("should abort mid-stream", { retry: 3 }, async () => {
@@ -187,7 +188,7 @@ describe("AI Providers Abort Tests", () => {
 	});
 
 	describe.skipIf(!process.env.TOGETHER_API_KEY)("Together AI Provider Abort", () => {
-		const llm = pickLiveModel("together");
+		const llm = pickLiveModel("together", { reasoning: true });
 		if (!llm) return;
 
 		it("should abort mid-stream", { retry: 3 }, async () => {
@@ -200,7 +201,7 @@ describe("AI Providers Abort Tests", () => {
 	});
 
 	describe.skipIf(!process.env.BASETEN_API_KEY)("Baseten Provider Abort", () => {
-		const llm = pickLiveModel("baseten");
+		const llm = pickLiveModel("baseten", { reasoning: true });
 		if (!llm) return;
 
 		it("should abort mid-stream", { retry: 3 }, async () => {
@@ -368,7 +369,7 @@ describe("AI Providers Abort Tests", () => {
 	});
 
 	describe.skipIf(!hasBedrockCredentials())("Amazon Bedrock Provider Abort", () => {
-		const llm = pickLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
+		const llm = pickLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude", reasoning: true });
 		if (!llm) return;
 
 		it("should abort mid-stream", { retry: 3 }, async () => {

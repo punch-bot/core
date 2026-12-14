@@ -19,8 +19,8 @@ describe.skipIf(!process.env.OPENROUTER_API_KEY)("OpenRouter cache_write repro E
 			const model = requireLiveModelForApi(
 				"openrouter",
 				"openai-completions",
-				(m) => m.cost.cacheWrite > 0 || m.cost.cacheRead > 0,
-				"cache-enabled openai-completions",
+				(m) => m.cost.cacheWrite > 0,
+				"openai-completions with cache writes",
 			);
 			const context = {
 				systemPrompt: createLongSystemPrompt(),

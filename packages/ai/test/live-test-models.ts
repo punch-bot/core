@@ -17,7 +17,7 @@ function matchesCriteria<TApi extends Api>(
 	if (!criteria) return true;
 	if (criteria.api !== undefined && model.api !== criteria.api) return false;
 	if (criteria.reasoning !== undefined && model.reasoning !== criteria.reasoning) return false;
-	if (criteria.image === true && !model.input.includes("image")) return false;
+	if (criteria.image !== undefined && model.input.includes("image") !== criteria.image) return false;
 	if (criteria.idPrefix !== undefined && !model.id.toLowerCase().includes(criteria.idPrefix.toLowerCase())) {
 		return false;
 	}
@@ -30,7 +30,7 @@ function describeCriteria<TApi extends Api>(criteria?: LiveModelCriteria<TApi>):
 	const parts: string[] = [];
 	if (criteria.api) parts.push(`api=${criteria.api}`);
 	if (criteria.reasoning !== undefined) parts.push(`reasoning=${criteria.reasoning}`);
-	if (criteria.image) parts.push("image");
+	if (criteria.image !== undefined) parts.push(`image=${criteria.image}`);
 	if (criteria.idPrefix) parts.push(`id~=${criteria.idPrefix}`);
 	return parts.length > 0 ? ` (${parts.join(", ")})` : "";
 }

@@ -106,11 +106,12 @@ describe("Tool Call Without Result Tests", () => {
 	});
 
 	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Completions Provider", () => {
-		const { compat: _compat, ...baseModel } = requireLiveModel("openai", {
+		const selected = pickLiveModel("openai", {
 			api: "openai-responses",
 			reasoning: false,
 		});
-		void _compat;
+		if (!selected) return;
+		const { compat: _compat, ...baseModel } = selected;
 		const model: Model<"openai-completions"> = {
 			...baseModel,
 			api: "openai-completions",
@@ -205,7 +206,7 @@ describe("Tool Call Without Result Tests", () => {
 	});
 
 	describe.skipIf(!process.env.TOGETHER_API_KEY)("Together AI Provider", () => {
-		const model = pickLiveModel("together");
+		const model = pickLiveModel("together", { reasoning: true });
 		if (!model) return;
 
 		it("should filter out tool calls without corresponding tool results", { retry: 3, timeout: 30000 }, async () => {
@@ -214,7 +215,7 @@ describe("Tool Call Without Result Tests", () => {
 	});
 
 	describe.skipIf(!process.env.BASETEN_API_KEY)("Baseten Provider", () => {
-		const model = pickLiveModel("baseten");
+		const model = pickLiveModel("baseten", { reasoning: true });
 		if (!model) return;
 
 		it("should filter out tool calls without corresponding tool results", { retry: 3, timeout: 30000 }, async () => {
@@ -365,21 +366,12 @@ describe("Tool Call Without Result Tests", () => {
 		);
 	});
 
-	describe("GitHub Copilot Provider", () => {
+	describe.each(["anthropic-messages", "openai-responses"] as const)("GitHub Copilot (%s)", (api) => {
 		it.skipIf(!githubCopilotToken)(
-			"claude-haiku-4.5 - should filter out tool calls without corresponding tool results",
+			"should filter out tool calls without corresponding tool results",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				const model = requireLiveModel("github-copilot", { api: "anthropic-messages" });
-				await testToolCallWithoutResult(model, { apiKey: githubCopilotToken });
-			},
-		);
-
-		it.skipIf(!githubCopilotToken)(
-			"claude-sonnet-4 - should filter out tool calls without corresponding tool results",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				const model = requireLiveModel("github-copilot", { api: "anthropic-messages" });
+				const model = requireLiveModel("github-copilot", { api });
 				await testToolCallWithoutResult(model, { apiKey: githubCopilotToken });
 			},
 		);
@@ -387,7 +379,7 @@ describe("Tool Call Without Result Tests", () => {
 
 	describe("OpenAI Codex Provider", () => {
 		it.skipIf(!openaiCodexToken)(
-			"gpt-6.1-sol - should filter out tool calls without corresponding tool results",
+			"should filter out tool calls without corresponding tool results",
 			{ retry: 3, timeout: 30000 },
 			async () => {
 				const model = requireLiveModel("openai-codex");

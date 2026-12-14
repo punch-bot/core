@@ -137,7 +137,7 @@ Options:
 
 Notes:
   - Uses createAgentSession() from the coding-agent SDK
-  - Provider/model fixed to openai-codex/gpt-6.1-sol
+  - Selects a reasoning-capable OpenAI Codex Responses model from the catalog
   - Thinking level fixed to low
   - Activates exactly one deterministic custom tool
   - Prompts are intentionally > 1024 tokens and explicitly describe the test
@@ -284,8 +284,8 @@ async function main(): Promise<void> {
 
 	const model = requireBuiltinModel(
 		"openai-codex",
-		(m) => m.api === "openai-codex-responses",
-		"openai-codex-responses",
+		(m) => m.api === "openai-codex-responses" && m.reasoning,
+		"reasoning-capable openai-codex-responses",
 	);
 	const baseModel = { ...model, maxTokens: args.maxTokens };
 	const streamSimpleOpenAICodexResponsesForRegistry = (
@@ -336,7 +336,7 @@ async function main(): Promise<void> {
 	const turnElapsedMs: number[] = [];
 	let previousCacheRead: number | null = null;
 
-	console.log(`provider openai-codex, model gpt-6.1-sol`);
+	console.log(`provider ${model.provider}, model ${model.id}`);
 	console.log(`session ${session.sessionFile}`);
 	console.log(`turns ${args.turns}, transport ${args.transport}, reasoning low, maxTokens ${args.maxTokens}`);
 	console.log("");
