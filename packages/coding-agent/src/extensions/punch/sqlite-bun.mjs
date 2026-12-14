@@ -1,1 +1,5 @@
-export { Database as DatabaseSync } from "bun:sqlite";
+import { Database } from "bun:sqlite";
+
+export function openDatabase(path) {
+	return new Database(path);
+}

@@ -7,9 +7,10 @@ interface Statement {
 	all(...params: Array<string | number>): Array<Record<string, unknown>>;
 }
 
-export declare class DatabaseSync {
-	constructor(path: string);
+export interface DatabaseSync {
 	exec(sql: string): void;
 	prepare(sql: string): Statement;
 	close(): void;
 }
+
+export declare function openDatabase(path: string): DatabaseSync;

@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { DatabaseSync } from "#punch-sqlite";
+import { type DatabaseSync, openDatabase } from "#punch-sqlite";
 
 import { getAgentDir } from "../../config.ts";
 import { applyTodoAction, loadTodos, type TodoAction, type TodoActionResult, type TodoState } from "./todos.ts";
@@ -17,15 +17,34 @@ function sessionKey(sessionId: string, cwd: string): string {
 
 /** One database per PI_DATA_DIR or user agent directory. Mutations use SQLite write transactions. */
 export class TodoStore {
-	readonly #db: DatabaseSync;
+	readonly #path: string;
 	readonly #databaseDir: string;
+	#connection: DatabaseSync | undefined | null;
 
 	constructor(path = todoDatabasePath()) {
-		if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-		this.#db = new DatabaseSync(path);
-		if (path !== ":memory:") chmodSync(path, 0o600);
-		this.#databaseDir = path === ":memory:" ? process.cwd() : dirname(resolve(path));
-		this.#db.exec(`
+		this.#path = path === ":memory:" ? path : resolve(path);
+		this.#databaseDir = path === ":memory:" ? process.cwd() : dirname(this.#path);
+	}
+
+	// Extension registration also runs for --list-models and --help, which need no database.
+	get #db(): DatabaseSync {
+		if (this.#connection === null) throw new Error("Todo store is closed");
+		if (this.#connection) return this.#connection;
+		if (this.#path !== ":memory:") mkdirSync(this.#databaseDir, { recursive: true, mode: 0o700 });
+		const db = openDatabase(this.#path);
+		try {
+			if (this.#path !== ":memory:") chmodSync(this.#path, 0o600);
+			this.#initialize(db);
+		} catch (error) {
+			db.close();
+			throw error;
+		}
+		this.#connection = db;
+		return db;
+	}
+
+	#initialize(db: DatabaseSync): void {
+		db.exec(`
 			PRAGMA busy_timeout = 5000;
 			PRAGMA journal_mode = WAL;
 			PRAGMA foreign_keys = ON;
@@ -184,7 +203,8 @@ export class TodoStore {
 	}
 
 	close(): void {
-		this.#db.close();
+		this.#connection?.close();
+		this.#connection = null;
 	}
 
 	#write(sessionId: string, state: TodoState): void {
