@@ -11,6 +11,16 @@ import { clearApiKeyCache, type ModelRegistry, type ProviderConfigInput } from "
 import { createModelRegistry } from "./model-runtime-test-utils.ts";
 
 describe("ModelRegistry", () => {
+	const openRouterCompletions = getModels("openrouter").filter(
+		(m) => m.api === "openai-completions" && m.cost.output > 0 && !m.promptCache,
+	);
+	const openRouterPrimaryId = openRouterCompletions[0]!.id;
+	const openRouterSecondaryId = openRouterCompletions[1]!.id;
+	const anthropicPrimaryId = getModels("anthropic")[0]!.id;
+	const openaiModels = getModels("openai");
+	const openaiPrimaryId = openaiModels[0]!.id;
+	const openaiSecondaryId = openaiModels[1]!.id;
+
 	let tempDir: string;
 	let modelsJsonPath: string;
 	let authStorage: AuthStorage;
@@ -305,17 +315,17 @@ describe("ModelRegistry", () => {
 			writeModelsJson({
 				openrouter: providerConfig(
 					"https://my-proxy.example.com/v1",
-					[{ id: "anthropic/claude-sonnet-4.5" }],
+					[{ id: openRouterPrimaryId }],
 					"openai-completions",
 				),
 			});
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnetModels = models.filter((m) => m.id === "anthropic/claude-sonnet-4.5");
+			const matchingModels = models.filter((m) => m.id === openRouterPrimaryId);
 
-			expect(sonnetModels).toHaveLength(1);
-			expect(sonnetModels[0].baseUrl).toBe("https://my-proxy.example.com/v1");
+			expect(matchingModels).toHaveLength(1);
+			expect(matchingModels[0].baseUrl).toBe("https://my-proxy.example.com/v1");
 		});
 
 		test("custom provider with same name as built-in does not affect other built-in providers", async () => {
@@ -654,8 +664,8 @@ describe("ModelRegistry", () => {
 						},
 					],
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
-							name: "Overridden Built-in Sonnet",
+						[openRouterPrimaryId]: {
+							name: "Overridden Built-in Model",
 						},
 					},
 				},
@@ -665,9 +675,7 @@ describe("ModelRegistry", () => {
 			const models = getModelsForProvider(registry, "openrouter");
 
 			expect(models.some((m) => m.id === "custom/openrouter-model")).toBe(true);
-			expect(
-				models.some((m) => m.id === "anthropic/claude-sonnet-4.5" && m.name === "Overridden Built-in Sonnet"),
-			).toBe(true);
+			expect(models.some((m) => m.id === openRouterPrimaryId && m.name === "Overridden Built-in Model")).toBe(true);
 		});
 
 		test("refresh() reloads merged custom models from disk", async () => {
@@ -711,8 +719,8 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
-							name: "Custom Sonnet Name",
+						[openRouterPrimaryId]: {
+							name: "Custom Model Name",
 						},
 					},
 				},
@@ -721,31 +729,31 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
 
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
-			expect(sonnet?.name).toBe("Custom Sonnet Name");
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
+			expect(primary?.name).toBe("Custom Model Name");
 
 			// Other models should be unchanged
-			const opus = models.find((m) => m.id === "anthropic/claude-opus-4.1");
-			expect(opus?.name).not.toBe("Custom Sonnet Name");
+			const secondary = models.find((m) => m.id === openRouterSecondaryId);
+			expect(secondary?.name).not.toBe("Custom Model Name");
 		});
 
 		test("Anthropic model override replaces allowed fallback metadata", async () => {
 			const allowedFallbackModels = [
 				{
 					provider: "anthropic",
-					model: "claude-opus-5",
+					model: "claude-fallback-a",
 					cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 				},
 				{
 					provider: "anthropic",
-					model: "claude-opus-4-8",
+					model: "claude-fallback-b",
 					cost: { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 },
 				},
 			];
 			writeRawModelsJson({
 				anthropic: {
 					modelOverrides: {
-						"claude-fable-5": {
+						[anthropicPrimaryId]: {
 							compat: { allowedFallbackModels },
 						},
 					},
@@ -753,7 +761,7 @@ describe("ModelRegistry", () => {
 			});
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
-			const compat = registry.find("anthropic", "claude-fable-5")?.compat as AnthropicMessagesCompat | undefined;
+			const compat = registry.find("anthropic", anthropicPrimaryId)?.compat as AnthropicMessagesCompat | undefined;
 
 			expect(registry.getError()).toBeUndefined();
 			expect(compat?.allowedFallbackModels).toEqual(allowedFallbackModels);
@@ -763,13 +771,13 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				anthropic: {
 					modelOverrides: {
-						"claude-fable-5": { compat: { allowedFallbackModels: [] } },
+						[anthropicPrimaryId]: { compat: { allowedFallbackModels: [] } },
 					},
 				},
 			});
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
-			const compat = registry.find("anthropic", "claude-fable-5")?.compat as AnthropicMessagesCompat | undefined;
+			const compat = registry.find("anthropic", anthropicPrimaryId)?.compat as AnthropicMessagesCompat | undefined;
 
 			expect(registry.getError()).toBeUndefined();
 			expect(compat?.allowedFallbackModels).toEqual([]);
@@ -797,7 +805,7 @@ describe("ModelRegistry", () => {
 								max: { temperature: 1 },
 							},
 						},
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							samplingParams: { top_p: 0.9 },
 							samplingParamsByThinkingLevel: { high: { temperature: 0.8 } },
 						},
@@ -816,14 +824,14 @@ describe("ModelRegistry", () => {
 				max: { temperature: 1 },
 			});
 
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
-			expect(sonnet?.samplingParams).toEqual({ top_p: 0.9 });
-			expect(sonnet?.samplingParamsByThinkingLevel).toEqual({ high: { temperature: 0.8 } });
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
+			expect(primary?.samplingParams).toEqual({ top_p: 0.9 });
+			expect(primary?.samplingParamsByThinkingLevel).toEqual({ high: { temperature: 0.8 } });
 
 			// Models without sampling config keep it unset.
-			const opus = models.find((m) => m.id === "anthropic/claude-opus-4.1");
-			expect(opus?.samplingParams).toBeUndefined();
-			expect(opus?.samplingParamsByThinkingLevel).toBeUndefined();
+			const secondary = models.find((m) => m.id === openRouterSecondaryId);
+			expect(secondary?.samplingParams).toBeUndefined();
+			expect(secondary?.samplingParamsByThinkingLevel).toBeUndefined();
 		});
 
 		test("custom model and model override carry prompt cache lifetimes", async () => {
@@ -833,12 +841,12 @@ describe("ModelRegistry", () => {
 					api: "openai-completions",
 					models: [{ id: "custom/cached-model", promptCache: { short: 120 } }],
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": { promptCache: { short: 300 } },
+						[openRouterPrimaryId]: { promptCache: { short: 300 } },
 					},
 				},
 				anthropic: {
 					modelOverrides: {
-						"claude-sonnet-4-6": { promptCache: { long: 1800 } },
+						[anthropicPrimaryId]: { promptCache: { long: 1800 } },
 					},
 				},
 			});
@@ -848,10 +856,10 @@ describe("ModelRegistry", () => {
 
 			expect(registry.getError()).toBeUndefined();
 			expect(openrouter.find((m) => m.id === "custom/cached-model")?.promptCache).toEqual({ short: 120 });
-			expect(openrouter.find((m) => m.id === "anthropic/claude-sonnet-4.5")?.promptCache).toEqual({ short: 300 });
-			expect(openrouter.find((m) => m.id === "anthropic/claude-opus-4.1")?.promptCache).toBeUndefined();
+			expect(openrouter.find((m) => m.id === openRouterPrimaryId)?.promptCache).toEqual({ short: 300 });
+			expect(openrouter.find((m) => m.id === openRouterSecondaryId)?.promptCache).toBeUndefined();
 			// Overrides merge per tier with the built-in catalog.
-			expect(registry.find("anthropic", "claude-sonnet-4-6")?.promptCache).toEqual({ short: 300, long: 1800 });
+			expect(registry.find("anthropic", anthropicPrimaryId)?.promptCache).toEqual({ short: 300, long: 1800 });
 		});
 
 		// Regression test for https://github.com/earendil-works/pi/issues/9631
@@ -906,7 +914,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							compat: {
 								openRouterRouting: { only: ["amazon-bedrock"] },
 							},
@@ -918,8 +926,8 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
 
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
-			const compat = sonnet?.compat as OpenAICompletionsCompat | undefined;
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
+			const compat = primary?.compat as OpenAICompletionsCompat | undefined;
 			expect(compat?.openRouterRouting).toEqual({ only: ["amazon-bedrock"] });
 		});
 
@@ -927,7 +935,7 @@ describe("ModelRegistry", () => {
 			const provider: ModelsJsonProvider = {
 				compat: { supportsFinishReason: true },
 				modelOverrides: {
-					"anthropic/claude-sonnet-4.5": {
+					[openRouterPrimaryId]: {
 						compat: { supportsFinishReason: false },
 					},
 				},
@@ -936,11 +944,11 @@ describe("ModelRegistry", () => {
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((model) => model.id === "anthropic/claude-sonnet-4.5");
-			const opus = models.find((model) => model.id === "anthropic/claude-opus-4.1");
+			const primary = models.find((model) => model.id === openRouterPrimaryId);
+			const secondary = models.find((model) => model.id === openRouterSecondaryId);
 
-			expect((sonnet?.compat as OpenAICompletionsCompat | undefined)?.supportsFinishReason).toBe(false);
-			expect((opus?.compat as OpenAICompletionsCompat | undefined)?.supportsFinishReason).toBe(true);
+			expect((primary?.compat as OpenAICompletionsCompat | undefined)?.supportsFinishReason).toBe(false);
+			expect((secondary?.compat as OpenAICompletionsCompat | undefined)?.supportsFinishReason).toBe(true);
 		});
 
 		test("built-in models inherit prompt cache key support unless overridden", async () => {
@@ -948,22 +956,22 @@ describe("ModelRegistry", () => {
 				baseUrl: "https://proxy.example.com/v1",
 				compat: { promptCacheKeyMode: "enabled" },
 				modelOverrides: {
-					"gpt-4o-mini": { compat: { promptCacheKeyMode: "disabled" } },
+					[openaiSecondaryId]: { compat: { promptCacheKeyMode: "disabled" } },
 				},
 			};
 			writeRawModelsJson({ openai: provider });
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			expect(registry.getError()).toBeUndefined();
-			expect(registry.find("openai", "gpt-4o")?.compat).toMatchObject({ promptCacheKeyMode: "enabled" });
-			expect(registry.find("openai", "gpt-4o-mini")?.compat).toMatchObject({ promptCacheKeyMode: "disabled" });
+			expect(registry.find("openai", openaiPrimaryId)?.compat).toMatchObject({ promptCacheKeyMode: "enabled" });
+			expect(registry.find("openai", openaiSecondaryId)?.compat).toMatchObject({ promptCacheKeyMode: "disabled" });
 		});
 
 		test("model override deep merges compat settings", async () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							compat: {
 								openRouterRouting: { order: ["anthropic", "together"] },
 							},
@@ -974,10 +982,10 @@ describe("ModelRegistry", () => {
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
 
 			// Should have both the new routing AND preserve other compat settings
-			const compat = sonnet?.compat as OpenAICompletionsCompat | undefined;
+			const compat = primary?.compat as OpenAICompletionsCompat | undefined;
 			expect(compat?.openRouterRouting).toEqual({ order: ["anthropic", "together"] });
 		});
 
@@ -985,10 +993,10 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							compat: { openRouterRouting: { only: ["amazon-bedrock"] } },
 						},
-						"anthropic/claude-opus-4.1": {
+						[openRouterSecondaryId]: {
 							compat: { openRouterRouting: { only: ["anthropic"] } },
 						},
 					},
@@ -998,13 +1006,13 @@ describe("ModelRegistry", () => {
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
 
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
-			const opus = models.find((m) => m.id === "anthropic/claude-opus-4.1");
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
+			const secondary = models.find((m) => m.id === openRouterSecondaryId);
 
-			const sonnetCompat = sonnet?.compat as OpenAICompletionsCompat | undefined;
-			const opusCompat = opus?.compat as OpenAICompletionsCompat | undefined;
-			expect(sonnetCompat?.openRouterRouting).toEqual({ only: ["amazon-bedrock"] });
-			expect(opusCompat?.openRouterRouting).toEqual({ only: ["anthropic"] });
+			const primaryCompat = primary?.compat as OpenAICompletionsCompat | undefined;
+			const secondaryCompat = secondary?.compat as OpenAICompletionsCompat | undefined;
+			expect(primaryCompat?.openRouterRouting).toEqual({ only: ["amazon-bedrock"] });
+			expect(secondaryCompat?.openRouterRouting).toEqual({ only: ["anthropic"] });
 		});
 
 		test("model override combined with baseUrl override", async () => {
@@ -1012,8 +1020,8 @@ describe("ModelRegistry", () => {
 				openrouter: {
 					baseUrl: "https://my-proxy.example.com/v1",
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
-							name: "Proxied Sonnet",
+						[openRouterPrimaryId]: {
+							name: "Proxied Primary",
 						},
 					},
 				},
@@ -1021,16 +1029,16 @@ describe("ModelRegistry", () => {
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
 
 			// Both overrides should apply
-			expect(sonnet?.baseUrl).toBe("https://my-proxy.example.com/v1");
-			expect(sonnet?.name).toBe("Proxied Sonnet");
+			expect(primary?.baseUrl).toBe("https://my-proxy.example.com/v1");
+			expect(primary?.name).toBe("Proxied Primary");
 
 			// Other models should have the baseUrl but not the name override
-			const opus = models.find((m) => m.id === "anthropic/claude-opus-4.1");
-			expect(opus?.baseUrl).toBe("https://my-proxy.example.com/v1");
-			expect(opus?.name).not.toBe("Proxied Sonnet");
+			const secondary = models.find((m) => m.id === openRouterSecondaryId);
+			expect(secondary?.baseUrl).toBe("https://my-proxy.example.com/v1");
+			expect(secondary?.name).not.toBe("Proxied Primary");
 		});
 
 		test("model override for non-existent model ID is ignored", async () => {
@@ -1057,7 +1065,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							cost: { input: 99, imageOutput: 60 },
 						},
 					},
@@ -1066,20 +1074,20 @@ describe("ModelRegistry", () => {
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
 
 			// Input cost should be overridden
-			expect(sonnet?.cost.input).toBe(99);
-			expect(sonnet?.cost.imageOutput).toBe(60);
+			expect(primary?.cost.input).toBe(99);
+			expect(primary?.cost.imageOutput).toBe(60);
 			// Other cost fields should be preserved from built-in
-			expect(sonnet?.cost.output).toBeGreaterThan(0);
+			expect(primary?.cost.output).toBeGreaterThan(0);
 		});
 
 		test("model override can add headers at request time", async () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							headers: { "X-Custom-Model-Header": "value" },
 						},
 					},
@@ -1088,10 +1096,10 @@ describe("ModelRegistry", () => {
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.5");
-			expect(sonnet).toBeDefined();
+			const primary = models.find((m) => m.id === openRouterPrimaryId);
+			expect(primary).toBeDefined();
 
-			const auth = await registry.getApiKeyAndHeaders(sonnet!);
+			const auth = await registry.getApiKeyAndHeaders(primary!);
 			expect(auth.ok).toBe(true);
 			if (auth.ok) {
 				expect(auth.headers?.["X-Custom-Model-Header"]).toBe("value");
@@ -1102,7 +1110,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							name: "First Name",
 						},
 					},
@@ -1110,15 +1118,15 @@ describe("ModelRegistry", () => {
 			});
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
-			expect(
-				getModelsForProvider(registry, "openrouter").find((m) => m.id === "anthropic/claude-sonnet-4.5")?.name,
-			).toBe("First Name");
+			expect(getModelsForProvider(registry, "openrouter").find((m) => m.id === openRouterPrimaryId)?.name).toBe(
+				"First Name",
+			);
 
 			// Update and refresh
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							name: "Second Name",
 						},
 					},
@@ -1126,16 +1134,16 @@ describe("ModelRegistry", () => {
 			});
 			await registry.refresh();
 
-			expect(
-				getModelsForProvider(registry, "openrouter").find((m) => m.id === "anthropic/claude-sonnet-4.5")?.name,
-			).toBe("Second Name");
+			expect(getModelsForProvider(registry, "openrouter").find((m) => m.id === openRouterPrimaryId)?.name).toBe(
+				"Second Name",
+			);
 		});
 
 		test("removing model override restores built-in values", async () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4.5": {
+						[openRouterPrimaryId]: {
 							name: "Custom Name",
 						},
 					},
@@ -1144,7 +1152,7 @@ describe("ModelRegistry", () => {
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);
 			const customName = getModelsForProvider(registry, "openrouter").find(
-				(m) => m.id === "anthropic/claude-sonnet-4.5",
+				(m) => m.id === openRouterPrimaryId,
 			)?.name;
 			expect(customName).toBe("Custom Name");
 
@@ -1153,7 +1161,7 @@ describe("ModelRegistry", () => {
 			await registry.refresh();
 
 			const restoredName = getModelsForProvider(registry, "openrouter").find(
-				(m) => m.id === "anthropic/claude-sonnet-4.5",
+				(m) => m.id === openRouterPrimaryId,
 			)?.name;
 			expect(restoredName).not.toBe("Custom Name");
 		});
