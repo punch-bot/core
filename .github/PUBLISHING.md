@@ -14,7 +14,9 @@ The workflow publishes through npm trusted publishing (GitHub Actions OIDC) and
 falls back to the `NPM_TOKEN` secret of the GitHub `npm-publish` environment.
 npm tries OIDC first, so a package with a trusted publisher never uses the
 token. Configure the `npm-publish` environment with any required deployment
-approvals.
+approvals. Its deployment branch and tag rules must allow release tags such as
+`v1.10.0`, because a tag push runs the publish job from the tag. If the
+environment allows only `main`, the tag run is blocked.
 
 Configure a trusted publisher in the npmjs.com settings of every package, under
 Settings, Trusted publishing:
