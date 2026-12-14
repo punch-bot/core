@@ -92,16 +92,18 @@ describe("ModelRuntime image generation", () => {
 
 	it("lists built-in OpenRouter image models separately from chat models", async () => {
 		const runtime = await createRuntime();
+		const chatModels = runtime.getModels("openrouter");
 		const images = runtime.getModelsOfType("image", "openrouter");
 		expect(images.length).toBeGreaterThan(0);
-		expect(runtime.getModels("openrouter").every((model) => isModelType(model, "chat"))).toBe(true);
+		expect(chatModels.every((model) => isModelType(model, "chat"))).toBe(true);
 		expect(runtime.getModelOfType("image", "openrouter", images[0].id)).toBe(images[0]);
-		expect(runtime.getModel("openrouter", "google/gemini-3-pro-image")?.api).toBe("openai-completions");
-		expect(runtime.getModelOfType("image", "openrouter", "google/gemini-3-pro-image")?.type).toBe("image");
+		const chatIds = new Set(chatModels.map((model) => model.id));
+		const sharedImage = images.find((model) => chatIds.has(model.id));
+		expect(sharedImage).toBeDefined();
+		expect(runtime.getModel("openrouter", sharedImage!.id)?.api).toBe("openai-completions");
+		expect(runtime.getModelOfType("image", "openrouter", sharedImage!.id)?.type).toBe("image");
 		const classifiers = runtime.getModelsOfType("classifier", "openrouter");
-		expect(runtime.getAllModels("openrouter").length).toBe(
-			runtime.getModels("openrouter").length + images.length + classifiers.length,
-		);
+		expect(runtime.getAllModels("openrouter").length).toBe(chatModels.length + images.length + classifiers.length);
 	});
 
 	it("extension model lists replace undeclared models of every operation", async () => {
@@ -284,26 +286,35 @@ describe("ModelRuntime image generation", () => {
 	});
 
 	it("keeps image generation on a built-in provider composed with models.json overrides", async () => {
+		const baseRuntime = await createRuntime();
+		const chatModels = baseRuntime.getModels("openrouter");
+		const imageModels = baseRuntime.getModelsOfType("image", "openrouter");
+		const chatIds = new Set(chatModels.map((model) => model.id));
+		const sharedModel = imageModels.find((model) => chatIds.has(model.id));
+		const renamedModel = chatModels.find((model) => model.id !== sharedModel?.id);
+		expect(sharedModel).toBeDefined();
+		expect(renamedModel).toBeDefined();
+
 		const runtime = await createRuntime({
 			providers: {
 				openrouter: {
 					headers: { "X-Title": "pi" },
 					modelOverrides: {
-						"openrouter/auto": { name: "Auto (renamed)" },
-						"google/gemini-3-pro-image": { headers: { "X-Chat-Only": "yes" } },
+						[renamedModel!.id]: { name: "Renamed Model" },
+						[sharedModel!.id]: { headers: { "X-Chat-Only": "yes" } },
 					},
 				},
 			},
 		});
 		const provider = runtime.getProvider("openrouter")!;
 		expect(provider.generateImages).toBeDefined();
-		expect(runtime.getModel("openrouter", "openrouter/auto")?.name).toBe("Auto (renamed)");
+		expect(runtime.getModel("openrouter", renamedModel!.id)?.name).toBe("Renamed Model");
 		expect(runtime.getModelsOfType("image", "openrouter").length).toBeGreaterThan(0);
 
 		// Auth is provider-scoped: the same key serves chat and image models.
 		await runtime.setRuntimeApiKey("openrouter", "sk-or");
-		const chat = runtime.getModel("openrouter", "google/gemini-3-pro-image")!;
-		const image = runtime.getModelOfType("image", "openrouter", "google/gemini-3-pro-image")!;
+		const chat = runtime.getModel("openrouter", sharedModel!.id)!;
+		const image = runtime.getModelOfType("image", "openrouter", sharedModel!.id)!;
 		const chatAuth = await runtime.getAuth(chat);
 		const imageAuth = await runtime.getAuth(image);
 		expect(imageAuth?.auth.apiKey).toBe("sk-or");

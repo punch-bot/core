@@ -1,9 +1,156 @@
 import { Type } from "typebox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { convertMessages } from "../src/api/openai-completions.ts";
-import { getModel, normalizeContext, streamSimple } from "../src/compat.ts";
+import antLingProviderDef from "../catalog/providers/ant-ling.ts";
+import azureProviderDef from "../catalog/providers/azure.ts";
+import deepseekProviderDef from "../catalog/providers/deepseek.ts";
+import githubCopilotProviderDef from "../catalog/providers/github-copilot.ts";
+import groqProviderDef from "../catalog/providers/groq.ts";
+import moonshotaiProviderDef from "../catalog/providers/moonshotai.ts";
+import moonshotaiCnProviderDef from "../catalog/providers/moonshotai-cn.ts";
+import openaiProviderDef from "../catalog/providers/openai.ts";
+import opencodeProviderDef from "../catalog/providers/opencode.ts";
+import opencodeGoProviderDef from "../catalog/providers/opencode-go.ts";
+import openrouterProviderDef from "../catalog/providers/openrouter.ts";
+import qwenTokenPlanProviderDef from "../catalog/providers/qwen-token-plan.ts";
+import qwenTokenPlanCnProviderDef from "../catalog/providers/qwen-token-plan-cn.ts";
+import qwenTokenPlanIndividualProviderDef from "../catalog/providers/qwen-token-plan-individual.ts";
+import qwenTokenPlanIndividualCnProviderDef from "../catalog/providers/qwen-token-plan-individual-cn.ts";
+import xiaomiProviderDef from "../catalog/providers/xiaomi.ts";
+import xiaomiTokenPlanAmsProviderDef from "../catalog/providers/xiaomi-token-plan-ams.ts";
+import xiaomiTokenPlanCnProviderDef from "../catalog/providers/xiaomi-token-plan-cn.ts";
+import xiaomiTokenPlanSgpProviderDef from "../catalog/providers/xiaomi-token-plan-sgp.ts";
+import zaiProviderDef from "../catalog/providers/zai.ts";
+import zaiCodingCnProviderDef from "../catalog/providers/zai-coding-cn.ts";
+import { convertMessages, streamSimple as streamSimpleApi } from "../src/api/openai-completions.ts";
 import { getSupportedThinkingLevels } from "../src/models.ts";
-import type { AssistantMessage, Model, SimpleStreamOptions, Tool, ToolResultMessage } from "../src/types.ts";
+import type { AssistantMessage, Context, Model, SimpleStreamOptions, Tool, ToolResultMessage } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
+import { buildSyntheticCatalog, openaiCompletionsFixture, syntheticSourceModel } from "./test-models.ts";
+
+function streamSimple(model: Model<"openai-completions">, context: Context, options?: SimpleStreamOptions) {
+	return streamSimpleApi(model, normalizeContext(context), options);
+}
+
+const opencodeChatApi = { "chat-completions": { base_url: "https://opencode.ai/zen/v1" } };
+const opencodeGoChatApi = { "chat-completions": { base_url: "https://opencode.ai/inference/go/openai/v1" } };
+
+const toolChoiceCatalog = buildSyntheticCatalog(
+	[
+		openaiProviderDef,
+		deepseekProviderDef,
+		azureProviderDef,
+		groqProviderDef,
+		zaiProviderDef,
+		zaiCodingCnProviderDef,
+		openrouterProviderDef,
+		xiaomiProviderDef,
+		xiaomiTokenPlanCnProviderDef,
+		xiaomiTokenPlanAmsProviderDef,
+		xiaomiTokenPlanSgpProviderDef,
+		qwenTokenPlanProviderDef,
+		qwenTokenPlanCnProviderDef,
+		qwenTokenPlanIndividualProviderDef,
+		qwenTokenPlanIndividualCnProviderDef,
+		opencodeProviderDef,
+		opencodeGoProviderDef,
+		moonshotaiProviderDef,
+		moonshotaiCnProviderDef,
+		githubCopilotProviderDef,
+		antLingProviderDef,
+	],
+	{
+		groq: {
+			models: {
+				"openai/gpt-oss-20b": syntheticSourceModel("openai/gpt-oss-20b"),
+				"qwen/qwen3.8-27b": syntheticSourceModel("qwen/qwen3.8-27b"),
+			},
+		},
+		"zai-coding-plan": {
+			models: {
+				"glm-5.3": syntheticSourceModel("glm-5.3", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "high", "max"] },
+					},
+				}),
+				"glm-5.3-flash": syntheticSourceModel("glm-5.3-flash"),
+				"glm-5.4": syntheticSourceModel("glm-5.4"),
+			},
+		},
+		"zhipuai-coding-plan": {
+			models: {
+				"glm-5.3": syntheticSourceModel("glm-5.3", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "high", "max"] },
+					},
+				}),
+			},
+		},
+		xiaomi: { models: { "mimo-v2.6-pro": syntheticSourceModel("mimo-v2.6-pro") } },
+		"xiaomi-token-plan-cn": { models: { "mimo-v2.6-pro": syntheticSourceModel("mimo-v2.6-pro") } },
+		"xiaomi-token-plan-ams": { models: { "mimo-v2.6-pro": syntheticSourceModel("mimo-v2.6-pro") } },
+		"xiaomi-token-plan-sgp": { models: { "mimo-v2.6-pro": syntheticSourceModel("mimo-v2.6-pro") } },
+		"alibaba-token-plan": { models: { "qwen3.7-max": syntheticSourceModel("qwen3.7-max") } },
+		"alibaba-token-plan-cn": { models: { "qwen3.7-max": syntheticSourceModel("qwen3.7-max") } },
+		opencode: {
+			models: {
+				"kimi-k3": syntheticSourceModel("kimi-k3", { api: opencodeChatApi }),
+				"grok-build-0.1": syntheticSourceModel("grok-build-0.1", { api: opencodeChatApi }),
+			},
+		},
+		"opencode-go": {
+			models: {
+				"kimi-k3": syntheticSourceModel("kimi-k3", { api: opencodeGoChatApi }),
+			},
+		},
+		moonshotai: {
+			models: { "kimi-k2.7-code": syntheticSourceModel("kimi-k2.7-code") },
+		},
+		"moonshotai-cn": {
+			models: {
+				"kimi-k2.6": syntheticSourceModel("kimi-k2.6"),
+				"kimi-k2.7-code": syntheticSourceModel("kimi-k2.7-code"),
+			},
+		},
+		"github-copilot": {
+			models: {
+				"gemini-4-carbon": syntheticSourceModel("gemini-4-carbon", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "high"] },
+					},
+				}),
+			},
+		},
+		bailing: {
+			models: { "Ling-3.1-flash": syntheticSourceModel("Ling-3.1-flash") },
+		},
+	},
+	{
+		openRouter: {
+			chat: [
+				openaiCompletionsFixture({ id: "deepseek/deepseek-v4-pro", provider: "openrouter", reasoning: true }),
+				openaiCompletionsFixture({ id: "openai/gpt-5.2-codex", provider: "openrouter", reasoning: true }),
+				openaiCompletionsFixture({
+					id: "anthropic/claude-fable-5.1:batch",
+					provider: "openrouter",
+					reasoning: true,
+				}),
+				openaiCompletionsFixture({ id: "moonshotai/kimi-k2.6", provider: "openrouter", reasoning: true }),
+				openaiCompletionsFixture({ id: "deepseek/deepseek-r1-0528", provider: "openrouter", reasoning: true }),
+			],
+			images: [],
+			classifiers: [],
+		},
+	},
+);
+
+function getCatalogModel(provider: string, id: string): Model<"openai-completions"> {
+	const model = toolChoiceCatalog[provider]?.chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic model ${provider}/${id}`);
+	return model as Model<"openai-completions">;
+}
 
 const mockState = vi.hoisted(() => ({
 	lastParams: undefined as unknown,
@@ -132,8 +279,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("forwards toolChoice from simple options to payload", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const tools: Tool[] = [
 			{
 				name: "ping",
@@ -173,8 +319,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("includes toolChoice when no tools are provided", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		let payload: unknown;
 
 		await streamSimple(
@@ -197,12 +342,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("omits strict when compat disables strict mode", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = {
-			...baseModel,
-			api: "openai-completions",
-			compat: { supportsStrictMode: false },
-		} as const;
+		const model = openaiCompletionsFixture({ compat: { supportsStrictMode: false } });
 		const tools: Tool[] = [
 			{
 				name: "ping",
@@ -282,7 +422,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("preserves strict tools for capable built-in Chat Completions models", async () => {
-		const model = getModel("deepseek", "deepseek-v4-pro")!;
+		const model = getCatalogModel("deepseek", "deepseek-v4-pro");
 		expect(model.compat?.supportsStrictMode).toBe(true);
 		const tool: Tool = {
 			name: "ping",
@@ -318,7 +458,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("sends non-strict tools to Groq, which does not constrain tool call arguments", async () => {
-		const model = getModel("groq", "openai/gpt-oss-20b")!;
+		const model = getCatalogModel("groq", "openai/gpt-oss-20b");
 		expect(model.compat?.supportsStrictMode).toBe(false);
 		const tool: Tool = {
 			name: "ping",
@@ -354,7 +494,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("keeps normal reasoning_effort for groq models without compat mapping", async () => {
-		const model = getModel("groq", "openai/gpt-oss-20b")!;
+		const model = getCatalogModel("groq", "openai/gpt-oss-20b");
 		let payload: unknown;
 
 		await streamSimple(
@@ -382,7 +522,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("enables tool_stream for supported z.ai models with tools", async () => {
-		const model = getModel("zai", "glm-5.4")!;
+		const model = getCatalogModel("zai", "glm-5.4");
 		const tools: Tool[] = [
 			{
 				name: "ping",
@@ -420,13 +560,13 @@ describe("openai-completions tool_choice", () => {
 
 	it("stores z.ai tool_stream support in model compat metadata", () => {
 		for (const modelId of ["glm-5.3", "glm-5.3-flash", "glm-5.4"] as const) {
-			expect(getModel("zai", modelId)?.compat?.zaiToolStream).toBe(true);
+			expect(getCatalogModel("zai", modelId).compat?.zaiToolStream).toBe(true);
 		}
 	});
 
 	it("stores z.ai effort metadata", () => {
 		for (const provider of ["zai", "zai-coding-cn"] as const) {
-			const glm53 = getModel(provider, "glm-5.3")!;
+			const glm53 = getCatalogModel(provider, "glm-5.3");
 			expect(glm53.compat?.supportsReasoningEffort).toBe(true);
 			expect(glm53.thinkingLevelMap).toEqual({
 				off: null,
@@ -441,7 +581,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("maps z.ai GLM-5.3 thinking levels to reasoning_effort", async () => {
-		const model = getModel("zai", "glm-5.3")!;
+		const model = getCatalogModel("zai", "glm-5.3");
 		const cases = [
 			{ reasoning: "low", effort: "low" },
 			{ reasoning: "medium", effort: "high" },
@@ -479,7 +619,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("preserves z.ai thinking when replaying reasoning_content", async () => {
-		const model = getModel("zai", "glm-5.4")!;
+		const model = getCatalogModel("zai", "glm-5.4");
 		const assistantMessage: AssistantMessage = {
 			role: "assistant",
 			api: "openai-completions",
@@ -538,8 +678,8 @@ describe("openai-completions tool_choice", () => {
 		expect(params.thinking).toEqual({ type: "enabled", clear_thinking: false });
 	});
 
-	it("omits z.ai GLM-5.3 reasoning_effort when thinking is off", async () => {
-		const model = getModel("zai", "glm-5.4")!;
+	it("omits z.ai GLM-5.4 reasoning_effort when thinking is off", async () => {
+		const model = getCatalogModel("zai", "glm-5.4");
 		let payload: unknown;
 
 		await streamSimple(
@@ -567,7 +707,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("respects explicit z.ai tool_stream compat override", async () => {
-		const baseModel = getModel("zai", "glm-5.4")!;
+		const baseModel = getCatalogModel("zai", "glm-5.4");
 		const model = {
 			...baseModel,
 			compat: {
@@ -611,7 +751,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("omits tool_stream when no tools are provided", async () => {
-		const model = getModel("zai", "glm-5.4")!;
+		const model = getCatalogModel("zai", "glm-5.4");
 		let payload: unknown;
 
 		await streamSimple(
@@ -653,7 +793,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const model = getModel("zai", "glm-5.4")!;
+		const model = getCatalogModel("zai", "glm-5.4");
 		const response = await streamSimple(
 			model,
 			{
@@ -691,8 +831,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const response = await streamSimple(
 			model,
 			{
@@ -726,8 +865,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const response = await streamSimple(
 			model,
 			{
@@ -754,12 +892,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = {
-			...baseModel,
-			api: "openai-completions",
-			compat: { supportsFinishReason: false },
-		} as const;
+		const model = openaiCompletionsFixture({ compat: { supportsFinishReason: false } });
 		const response = await streamSimple(
 			model,
 			{
@@ -796,8 +929,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const tool: Tool = {
 			name: "read",
 			description: "Read a file",
@@ -886,8 +1018,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const tool: Tool = {
 			name: "read",
 			description: "Read a file",
@@ -1033,8 +1164,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const tools: Tool[] = [
 			{
 				name: "read",
@@ -1166,24 +1296,23 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("keeps developer messages for OpenAI reasoning model instructions", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-5.5")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture({ reasoning: true });
 
 		expect(await firstInstructionRole(model)).toBe("developer");
 	});
 
 	it("uses system messages for reasoning model instructions on other OpenAI-compatible hosts", async () => {
 		// #10741: Groq's Qwen chat template rejects the developer role.
-		const groqQwen = getModel("groq", "qwen/qwen3.8-27b")!;
+		const groqQwen = getCatalogModel("groq", "qwen/qwen3.8-27b");
 		const customHost = { ...localOpenAICompletionsModel, id: "qwen3.8-27b", name: "Qwen3.8 27B" };
 		const openRouterModels = [
-			getModel("openrouter", "deepseek/deepseek-v4-pro")!,
-			getModel("openrouter", "openai/gpt-5.2-codex")!,
-			getModel("openrouter", "anthropic/claude-fable-5.1:batch")!,
+			getCatalogModel("openrouter", "deepseek/deepseek-v4-pro"),
+			getCatalogModel("openrouter", "openai/gpt-5.2-codex"),
+			getCatalogModel("openrouter", "anthropic/claude-fable-5.1:batch"),
 		];
 		const azureBaseUrl = "https://my-resource.openai.azure.com/openai/v1";
 		// The built-in model has no baseUrl; it is resolved from AZURE_* variables at runtime.
-		const azureDeepSeek = { ...getModel("azure", "deepseek-v4-pro")!, baseUrl: azureBaseUrl };
+		const azureDeepSeek = { ...getCatalogModel("azure", "deepseek-v4-pro"), baseUrl: azureBaseUrl };
 		const azureHost = {
 			...localOpenAICompletionsModel,
 			id: "gpt-5.5",
@@ -1202,7 +1331,7 @@ describe("openai-completions tool_choice", () => {
 	it("stores OpenRouter Kimi K2.6 reasoning replay compat in built-in metadata", () => {
 		// `:free` variant delisted from the OpenRouter API; the generator override
 		// matches any `moonshotai/kimi-k2.6*` variant that is listed.
-		const model = getModel("openrouter", "moonshotai/kimi-k2.6")!;
+		const model = getCatalogModel("openrouter", "moonshotai/kimi-k2.6");
 		expect(model.compat?.requiresReasoningContentOnAssistantMessages).toBe(true);
 	});
 
@@ -1210,7 +1339,7 @@ describe("openai-completions tool_choice", () => {
 		const providers = ["xiaomi", "xiaomi-token-plan-cn", "xiaomi-token-plan-ams", "xiaomi-token-plan-sgp"] as const;
 
 		for (const provider of providers) {
-			const model = getModel(provider, "mimo-v2.6-pro")!;
+			const model = getCatalogModel(provider, "mimo-v2.6-pro");
 			expect(model.compat?.requiresReasoningContentOnAssistantMessages).toBe(true);
 			expect(model.compat?.thinkingFormat).toBe("deepseek");
 			expect(model.compat?.maxTokensField).toBeUndefined();
@@ -1227,7 +1356,7 @@ describe("openai-completions tool_choice", () => {
 		] as const;
 
 		for (const provider of providers) {
-			const model = getModel(provider, "qwen3.7-max")!;
+			const model = getCatalogModel(provider, "qwen3.7-max");
 			expect(model.compat?.thinkingFormat).toBe("qwen");
 			expect(model.compat?.requiresReasoningContentOnAssistantMessages).toBeUndefined();
 			expect(model.compat?.supportsStore).toBe(false);
@@ -1235,7 +1364,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("replays Xiaomi MiMo assistant tool calls with empty reasoning_content when thinking is missing", async () => {
-		const model = getModel("xiaomi", "mimo-v2.6-pro")!;
+		const model = getCatalogModel("xiaomi", "mimo-v2.6-pro");
 		const assistantMessage: AssistantMessage = {
 			role: "assistant",
 			api: "openai-completions",
@@ -1300,7 +1429,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("opencode-go", "kimi-k3")!;
+		const { compat: _compat, ...baseModel } = getCatalogModel("opencode-go", "kimi-k3");
 		const model = { ...baseModel, api: "openai-completions" } as const;
 		const response = await streamSimple(
 			model,
@@ -1327,8 +1456,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const response = await streamSimple(
 			model,
 			{
@@ -1347,7 +1475,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("replays OpenCode Go reasoning thinking blocks as reasoning_content", () => {
-		const { compat: _compat, ...baseModel } = getModel("opencode-go", "kimi-k3")!;
+		const { compat: _compat, ...baseModel } = getCatalogModel("opencode-go", "kimi-k3");
 		const model = { ...baseModel, api: "openai-completions" } as Model<"openai-completions">;
 		const messages = convertMessages(
 			model,
@@ -1408,14 +1536,17 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("omits disabled thinking for Moonshot Kimi K2.7 Code models", async () => {
-		const cases = [getModel("moonshotai", "kimi-k2.7-code"), getModel("moonshotai-cn", "kimi-k2.7-code")];
+		const cases = [
+			getCatalogModel("moonshotai", "kimi-k2.7-code"),
+			getCatalogModel("moonshotai-cn", "kimi-k2.7-code"),
+		];
 
 		for (const model of cases) {
 			expect(model).toBeDefined();
 			let payload: unknown;
 
 			await streamSimple(
-				model!,
+				model,
 				{
 					messages: [{ role: "user", content: "Hi", timestamp: Date.now() }],
 				},
@@ -1434,7 +1565,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("keeps disabled thinking for Moonshot Kimi K2.6 when thinking is off", async () => {
-		const model = getModel("moonshotai-cn", "kimi-k2.6")!;
+		const model = getCatalogModel("moonshotai-cn", "kimi-k2.6");
 		let payload: unknown;
 
 		await streamSimple(
@@ -1456,7 +1587,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("sends max_tokens for OpenCode completions models", async () => {
-		const cases = [getModel("opencode-go", "kimi-k3")!, getModel("opencode", "kimi-k3")!] as const;
+		const cases = [getCatalogModel("opencode-go", "kimi-k3"), getCatalogModel("opencode", "kimi-k3")] as const;
 
 		for (const model of cases) {
 			let payload: unknown;
@@ -1496,7 +1627,10 @@ describe("openai-completions tool_choice", () => {
 			name: "Custom Uppercase DeepSeek Model",
 			baseUrl: "https://API.DeepSeek.COM",
 		} satisfies Model<"openai-completions">;
-		const nativeModels = [getModel("deepseek", "deepseek-flash")!, getModel("deepseek", "deepseek-v4-pro")!] as const;
+		const nativeModels = [
+			getCatalogModel("deepseek", "deepseek-flash"),
+			getCatalogModel("deepseek", "deepseek-v4-pro"),
+		] as const;
 		const cases = [...nativeModels, customModel, customUppercaseModel] as const;
 
 		for (const model of nativeModels) {
@@ -1527,7 +1661,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("sends max_tokens for Z.AI completions models", async () => {
-		const cases = [getModel("zai", "glm-5.3-flash")!, getModel("zai", "glm-5.4")!] as const;
+		const cases = [getCatalogModel("zai", "glm-5.3-flash"), getCatalogModel("zai", "glm-5.4")] as const;
 
 		for (const model of cases) {
 			expect(model.compat?.maxTokensField).toBe("max_tokens");
@@ -1554,7 +1688,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("omits reasoning effort for OpenCode Grok Build", async () => {
-		const model = getModel("opencode", "grok-build-0.1")!;
+		const model = getCatalogModel("opencode", "grok-build-0.1");
 		let payload: unknown;
 
 		await streamSimple(
@@ -1589,8 +1723,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const response = await streamSimple(
 			model,
 			{
@@ -1628,8 +1761,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const response = await streamSimple(
 			model,
 			{
@@ -1674,8 +1806,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		const model = { ...baseModel, api: "openai-completions" } as const;
+		const model = openaiCompletionsFixture();
 		const response = await streamSimple(
 			model,
 			{
@@ -1716,7 +1847,7 @@ describe("openai-completions tool_choice", () => {
 			},
 		];
 
-		const model = getModel("github-copilot", "gemini-4-carbon")!;
+		const model = getCatalogModel("github-copilot", "gemini-4-carbon");
 		const response = await streamSimple(
 			model,
 			{
@@ -1737,14 +1868,14 @@ describe("openai-completions tool_choice", () => {
 
 	// #12019
 	it("sends reasoning_effort for GitHub Copilot completions models with effort levels", async () => {
-		const model = getModel("github-copilot", "gemini-4-carbon")!;
+		const model = getCatalogModel("github-copilot", "gemini-4-carbon");
 
 		expect((await captureSimpleParams(model, "low")).reasoning_effort).toBe("low");
 		expect((await captureSimpleParams(model, "high")).reasoning_effort).toBe("high");
 	});
 
 	it("uses OpenRouter reasoning object instead of reasoning_effort", async () => {
-		const model = getModel("openrouter", "deepseek/deepseek-r1-0528")!;
+		const model = getCatalogModel("openrouter", "deepseek/deepseek-r1-0528");
 		let payload: unknown;
 
 		await streamSimple(
@@ -1847,7 +1978,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("uses Ant Ling compatibility metadata", async () => {
-		const model = getModel("ant-ling", "Ling-3.1-flash")!;
+		const model = getCatalogModel("ant-ling", "Ling-3.1-flash");
 		let payload: unknown;
 
 		expect(model.compat).toMatchObject({
@@ -1898,7 +2029,7 @@ describe("openai-completions tool_choice", () => {
 	});
 
 	it("sends identical requests for the deprecated ant-ling format and deepseek", async () => {
-		const model = getModel("ant-ling", "Ling-3.1-flash")!;
+		const model = getCatalogModel("ant-ling", "Ling-3.1-flash");
 		const legacy = { ...model, compat: { ...model.compat, thinkingFormat: "ant-ling" } } as const;
 		for (const reasoning of [undefined, "high"] as const) {
 			expect(await captureSimpleParams(legacy, reasoning)).toEqual(await captureSimpleParams(model, reasoning));
@@ -1907,7 +2038,7 @@ describe("openai-completions tool_choice", () => {
 
 	// Ant Ling thinks by default; only thinking.type "disabled" turns it off.
 	it("toggles Ant Ling thinking on or off for every thinking level", async () => {
-		const model = getModel("ant-ling", "Ling-3.1-flash")!;
+		const model = getCatalogModel("ant-ling", "Ling-3.1-flash");
 		expect(getSupportedThinkingLevels(model)).toEqual(["off", "high"]);
 
 		for (const reasoning of ["minimal", "low", "medium", "high", "xhigh"] as const) {

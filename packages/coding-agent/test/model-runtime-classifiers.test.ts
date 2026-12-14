@@ -67,16 +67,18 @@ describe("ModelRuntime classifiers", () => {
 
 	it("lists Jev separately and classifies with runtime-resolved auth", async () => {
 		const runtime = await createRuntime();
-		const jev = runtime.getModelOfType("classifier", "typesafe", "jev-latest")!;
+		const typesafeClassifiers = runtime.getModelsOfType("classifier", "typesafe");
+		expect(typesafeClassifiers.length).toBeGreaterThan(0);
+		const jev = typesafeClassifiers[0]!;
 		expect(jev.type).toBe("classifier");
-		expect(runtime.getModel("typesafe", "jev-latest")).toBeUndefined();
+		expect(runtime.getModel("typesafe", jev.id)).toBeUndefined();
 
 		const unconfigured = await runtime.classify(jev, context);
 		expect(unconfigured.stopReason).toBe("error");
 		expect(unconfigured.errorMessage).toContain("not configured");
 
 		await runtime.setRuntimeApiKey("typesafe", "sk-typesafe");
-		expect(await runtime.getAvailableOfType("classifier", "typesafe")).toEqual([jev]);
+		expect(await runtime.getAvailableOfType("classifier", "typesafe")).toEqual(typesafeClassifiers);
 		const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
 			expect(new Headers(init?.headers).get("authorization")).toBe("Bearer sk-typesafe");
 			return Response.json({ answers: { approved: { type: "noul", noul: 0.8 } } });
@@ -87,8 +89,12 @@ describe("ModelRuntime classifiers", () => {
 
 	it("keeps OpenRouter's image form when models.json routes OpenRouter through a proxy", async () => {
 		const runtime = await createRuntime({ providers: { openrouter: { baseUrl: "https://proxy.example.com/v1" } } });
+		const openRouterClassifier = runtime
+			.getModelsOfType("classifier", "openrouter")
+			.find((model) => model.api === "typesafe-system-one" && model.input.includes("image"));
+		expect(openRouterClassifier).toBeDefined();
 
-		const request = await captureImageRequest(runtime, "openrouter", "typesafe/jev-1.14");
+		const request = await captureImageRequest(runtime, "openrouter", openRouterClassifier!.id);
 
 		// OpenRouter answers TypeSafe `assets` with 200 but drops the images.
 		expect(request.url).toBe("https://proxy.example.com/v1/systemone");
@@ -109,8 +115,12 @@ describe("ModelRuntime classifiers", () => {
 				},
 			},
 		});
+		const typesafeClassifier = runtime
+			.getModelsOfType("classifier", "typesafe")
+			.find((model) => model.input.includes("image"));
+		expect(typesafeClassifier).toBeDefined();
 
-		const request = await captureImageRequest(runtime, "typesafe", "jev-latest");
+		const request = await captureImageRequest(runtime, "typesafe", typesafeClassifier!.id);
 
 		expect(request.url).toBe("https://proxy.example.com/v1/systemone");
 		expect(request.body.state).toEqual([
