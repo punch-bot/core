@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { complete } from "../src/compat.ts";
-import { MODELS } from "../src/models.generated.ts";
-import type { Model } from "../src/types.ts";
+import { complete, getModels } from "../src/compat.ts";
 
 describe.skipIf(!process.env.OPENCODE_API_KEY)("OpenCode Models Smoke Test", () => {
 	const providers = [
@@ -10,10 +8,10 @@ describe.skipIf(!process.env.OPENCODE_API_KEY)("OpenCode Models Smoke Test", () 
 	] as const;
 
 	providers.forEach(({ key, label }) => {
-		const providerModels = Object.values(MODELS[key]);
+		const providerModels = getModels(key);
 		providerModels.forEach((model) => {
 			it(`${label}: ${model.id}`, async () => {
-				const response = await complete(model as Model<any>, {
+				const response = await complete(model, {
 					messages: [{ role: "user", content: "Say hello.", timestamp: Date.now() }],
 				});
 

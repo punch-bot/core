@@ -34,16 +34,22 @@ console.log(a, b);
 	assert.match(result.stderr, /direct catalog lookup getBuiltinModel\(\)/);
 });
 
-test("rejects direct model ID indexing into MODELS", async (t) => {
+test("rejects direct model ID indexing into MODELS and per-provider *_MODELS maps", async (t) => {
 	const result = await runCheck(
 		t,
 		`import { MODELS } from "../src/models.generated.ts";
+import { XAI_MODELS } from "../src/providers/xai.models.ts";
+import { getImageModel } from "../src/image-models.ts";
 const m = MODELS.openai["gpt-5.4"];
-console.log(m);
+const x = XAI_MODELS["grok-4.7"];
+const img = getImageModel("openai", "gpt-image-1");
+console.log(m, x, img);
 `,
 	);
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /direct model ID lookup in MODELS/);
+	assert.match(result.stderr, /direct model ID lookup in XAI_MODELS/);
+	assert.match(result.stderr, /direct catalog lookup getImageModel\(\)/);
 });
 
 test("rejects hardcoded built-in provider lookups on builtinModels()", async (t) => {

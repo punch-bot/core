@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import fireworksProviderDef from "../catalog/providers/fireworks.ts";
 import { getModels, streamSimple } from "../src/compat.ts";
-import type { AssistantMessage, Context, Model } from "../src/types.ts";
+import { hasApi } from "../src/models.ts";
+import type { Api, AssistantMessage, Context, Model } from "../src/types.ts";
 import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
 
 interface AnthropicPayload {
@@ -101,9 +102,11 @@ describe("Anthropic empty thinking signature compat", () => {
 
 	// Regression for #9676: Vercel AI Gateway emits unsigned thinking for translated models.
 	it("allows empty thinking signatures for every Vercel AI Gateway model", () => {
-		const models = getModels("vercel-ai-gateway");
+		const models: Model<Api>[] = getModels("vercel-ai-gateway");
 		expect(models.length).toBeGreaterThan(0);
-		expect(models.every((model) => model.compat?.allowEmptySignature === true)).toBe(true);
+		expect(
+			models.every((model) => hasApi(model, "anthropic-messages") && model.compat?.allowEmptySignature === true),
+		).toBe(true);
 	});
 
 	// Regression for #9323: Fireworks emits unsigned thinking that must survive replay.

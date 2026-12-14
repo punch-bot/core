@@ -27,28 +27,36 @@ type ApiForKey<TGroups extends ModelGroups, TKey extends ModelKey<TGroups>> = {
 	[TApi in keyof TGroups]: TKey extends keyof TGroups[TApi] ? TApi : never;
 }[keyof TGroups];
 
-export type ChatModelCatalog<TGroups extends ModelGroups, TProvider extends ProviderId> = {
-	[TKey in KeyForType<TGroups, "chat"> as ModelId<TKey>]: Model<ApiForKey<TGroups, TKey> & Api> & {
-		id: ModelId<TKey>;
-		provider: TProvider;
-	};
-};
+export type ChatModelCatalog<TGroups extends ModelGroups, TProvider extends ProviderId> = [TGroups] extends [never]
+	? Record<string, never>
+	: {
+			[TKey in KeyForType<TGroups, "chat"> as ModelId<TKey>]: Model<ApiForKey<TGroups, TKey> & Api> & {
+				id: ModelId<TKey>;
+				provider: TProvider;
+			};
+		};
 
-export type ImageModelCatalog<TGroups extends ModelGroups, TProvider extends ProviderId> = {
-	[TKey in KeyForType<TGroups, "image"> as ModelId<TKey>]: ImageModel<ApiForKey<TGroups, TKey> & ImageApi> & {
-		id: ModelId<TKey>;
-		provider: TProvider;
-	};
-};
+export type ImageModelCatalog<TGroups extends ModelGroups, TProvider extends ProviderId> = [TGroups] extends [never]
+	? Record<string, never>
+	: {
+			[TKey in KeyForType<TGroups, "image"> as ModelId<TKey>]: ImageModel<ApiForKey<TGroups, TKey> & ImageApi> & {
+				id: ModelId<TKey>;
+				provider: TProvider;
+			};
+		};
 
-export type ClassifierModelCatalog<TGroups extends ModelGroups, TProvider extends ProviderId> = {
-	[TKey in KeyForType<TGroups, "classifier"> as ModelId<TKey>]: ClassifierModel<
-		ApiForKey<TGroups, TKey> & ClassifierApi
-	> & {
-		id: ModelId<TKey>;
-		provider: TProvider;
-	};
-};
+export type ClassifierModelCatalog<TGroups extends ModelGroups, TProvider extends ProviderId> = [TGroups] extends [
+	never,
+]
+	? Record<string, never>
+	: {
+			[TKey in KeyForType<TGroups, "classifier"> as ModelId<TKey>]: ClassifierModel<
+				ApiForKey<TGroups, TKey> & ClassifierApi
+			> & {
+				id: ModelId<TKey>;
+				provider: TProvider;
+			};
+		};
 
 function flattenModelCatalog(groups: ModelGroups, type: ModelType): Record<string, object> {
 	return Object.fromEntries(

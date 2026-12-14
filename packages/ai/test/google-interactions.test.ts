@@ -1,11 +1,29 @@
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { stream, streamSimple } from "../src/api/google-interactions.ts";
-import { GOOGLE_AI_ULTRA_MODELS } from "../src/providers/google-ai-ultra.models.ts";
 import type { FetchFunction } from "../src/types.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
+import { fixtureModel } from "./test-models.ts";
 
-const model = GOOGLE_AI_ULTRA_MODELS["gemini-4-hydrogen"];
+const model = fixtureModel<"google-interactions">({
+	api: "google-interactions",
+	provider: "google-ai-ultra",
+	id: "gemini-4-hydrogen",
+	baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+	reasoning: true,
+	thinkingLevelMap: {
+		off: null,
+		minimal: null,
+		low: "low",
+		medium: "medium",
+		high: "high",
+		xhigh: "xhigh",
+		max: null,
+	},
+	input: ["text", "image"],
+	contextWindow: 1_000_000,
+	maxTokens: 65_536,
+});
 const context = normalizeContext({ messages: [{ role: "user", content: "Hi", timestamp: 0 }] });
 const headers = { Authorization: "Bearer token" };
 const encoder = new TextEncoder();

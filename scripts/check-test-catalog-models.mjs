@@ -18,6 +18,8 @@ import { API } from "typescript/unstable/sync";
 const IGNORED_DIRS = new Set([".git", "coverage", "dist", "fixtures", "node_modules"]);
 const DIRECT_LOOKUP_NAMES = new Set([
 	"getModel",
+	"getImageModel",
+	"getClassifierModel",
 	"getBuiltinModel",
 	"getBuiltinImageModel",
 	"getBuiltinClassifierModel",
@@ -32,7 +34,11 @@ function isCatalogModuleSpecifier(specifier) {
 	) {
 		return true;
 	}
-	return /(?:^|\/)src\/(?:index|compat|models\.generated|providers\/all)\.(?:ts|js)$/.test(specifier);
+	return /(?:^|\/)src\/(?:index|compat|image-models|models\.generated|providers\/all)\.(?:ts|js)$/.test(specifier);
+}
+
+function isProviderModelsSpecifier(specifier) {
+	return /(?:^|\/)src\/providers\/[^/]+\.models\.(?:ts|js)$/.test(specifier);
 }
 
 function getStringLiteralValue(node) {
@@ -159,6 +165,7 @@ if (files.length > 0) {
 			const sourceFile = program.getSourceFile(resolve(file));
 			const directLookupFns = new Map();
 			const catalogMaps = new Set();
+			const providerModelMaps = new Set();
 			const catalogNamespaces = new Set();
 			const constStrings = new Map();
 			let usesBuiltinRegistry = false;
@@ -174,8 +181,9 @@ if (files.length > 0) {
 				const specifier = getStringLiteralValue(statement.moduleSpecifier);
 				if (!specifier) continue;
 				const isCatalogSpecifier = isCatalogModuleSpecifier(specifier);
+				const isProviderModels = isProviderModelsSpecifier(specifier);
 				const isModelRuntimeSpecifier = /(?:^|\/)model-runtime\.(?:ts|js)$/.test(specifier);
-				if (!isCatalogSpecifier && !isModelRuntimeSpecifier) continue;
+				if (!isCatalogSpecifier && !isProviderModels && !isModelRuntimeSpecifier) continue;
 
 				const bindings = statement.importClause.namedBindings;
 				if (!bindings) continue;
@@ -193,6 +201,9 @@ if (files.length > 0) {
 								usesBuiltinRegistry = true;
 							}
 						}
+						if (isProviderModels && importedName.endsWith("_MODELS")) {
+							providerModelMaps.add(localName);
+						}
 						if (isModelRuntimeSpecifier && importedName === "ModelRuntime") {
 							usesBuiltinRegistry = true;
 						}
@@ -206,6 +217,7 @@ if (files.length > 0) {
 			if (
 				directLookupFns.size === 0 &&
 				catalogMaps.size === 0 &&
+				providerModelMaps.size === 0 &&
 				catalogNamespaces.size === 0 &&
 				!usesBuiltinRegistry
 			) {
@@ -272,6 +284,14 @@ if (files.length > 0) {
 							node,
 							"direct model ID lookup in MODELS/IMAGE_MODELS/CLASSIFIER_MODELS is forbidden in tests; use a local fixture, synthetic catalog, or capability-based selector",
 						);
+					} else {
+						const target = skipOuterExpressions(node.expression);
+						if (isIdentifier(target) && providerModelMaps.has(target.text)) {
+							report(
+								node,
+								`direct model ID lookup in ${target.text} is forbidden in tests; use a local fixture, synthetic catalog, or capability-based selector`,
+							);
+						}
 					}
 				}
 
