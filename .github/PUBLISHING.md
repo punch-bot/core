@@ -1,6 +1,7 @@
 # Publishing npm packages
 
-`Publish npm` is a manually triggered workflow. It publishes all eleven public
+`Publish npm` runs when a release tag such as `v1.10.0` is pushed, and can also
+be started by hand. It publishes all eleven public
 `@punch-bot/*` packages with provenance. It does not create tags, GitHub
 Releases, CLI binaries, or pi.dev announcements.
 
@@ -13,7 +14,9 @@ The workflow publishes through npm trusted publishing (GitHub Actions OIDC) and
 falls back to the `NPM_TOKEN` secret of the GitHub `npm-publish` environment.
 npm tries OIDC first, so a package with a trusted publisher never uses the
 token. Configure the `npm-publish` environment with any required deployment
-approvals.
+approvals. Its deployment branch and tag rules must allow release tags such as
+`v1.10.0`, because a tag push runs the publish job from the tag. If the
+environment allows only `main`, the tag run is blocked.
 
 Configure a trusted publisher in the npmjs.com settings of every package, under
 Settings, Trusted publishing:
@@ -49,25 +52,27 @@ publishing from granular access tokens that bypass 2FA (targeted for January
 
 ## Release steps
 
-Merge the release PR first. Create and push a tag pointing to the reviewed
-release commit on `main`, whose package versions and changelogs match the tag.
-For example, for `v1.6.0`:
+Merge the release PR first. Pushing a tag that points to the reviewed release
+commit on `main`, whose package versions and changelogs match the tag, starts
+the workflow and publishes for real. The release script pushes that tag itself.
+To tag by hand, for example for `v1.6.0`:
 
 ```bash
 git fetch origin main
 git tag v1.6.0 origin/main
 git push origin refs/tags/v1.6.0
-gh workflow run publish-npm.yml --ref main -f tag=v1.6.0 -f dry_run=true
 ```
 
-Review the successful dry run, then publish explicitly:
+To validate a tag without publishing, or to rerun a release, start the workflow
+by hand from `main`. A manual run is a dry run unless `dry_run=false`:
 
 ```bash
+gh workflow run publish-npm.yml --ref main -f tag=v1.6.0 -f dry_run=true
 gh workflow run publish-npm.yml --ref main -f tag=v1.6.0 -f dry_run=false
 ```
 
-The workflow accepts only stable version tags reachable from `main` and runs
-only when dispatched from `main`. It resolves the tag to one commit before
+The workflow accepts only stable version tags reachable from `main`. A manual
+run must be dispatched from `main`. It resolves the tag to one commit before
 building all eight bundled env daemons and the npm packages, checking types and
 lockfiles, running isolated tests, and smoke-testing packed consumers. Source
 changes produced during validation fail the run. Publication uses the existing
