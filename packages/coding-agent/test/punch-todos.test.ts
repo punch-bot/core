@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -485,6 +485,22 @@ describe("TodoStore", () => {
 		stores.push(reopened);
 		reopened.migrateLegacy("second-session", join(moved, "todos.json"));
 		expect(reopened.load("second-session")).toEqual(emptyState());
+	});
+
+	it("defers opening the database until first use and rejects operations after close", () => {
+		const path = join(dir, "todos.sqlite");
+		const unopened = new TodoStore(path);
+		expect(existsSync(path)).toBe(false);
+		expect(() => unopened.close()).not.toThrow();
+		expect(existsSync(path)).toBe(false);
+		expect(() => unopened.load("thread")).toThrow("Todo store is closed");
+
+		const opened = new TodoStore(path);
+		stores.push(opened);
+		opened.apply("thread", { action: "add", text: "task" });
+		expect(existsSync(path)).toBe(true);
+		opened.close();
+		expect(() => opened.load("thread")).toThrow("Todo store is closed");
 	});
 });
 

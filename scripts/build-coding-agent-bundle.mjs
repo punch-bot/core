@@ -52,9 +52,12 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 
-export const DatabaseSync = process.versions.bun
-	? require("bun:sqlite").Database
-	: require("node:sqlite").DatabaseSync;
+export function openDatabase(path) {
+	const DatabaseSync = process.versions.bun
+		? require("bun:sqlite").Database
+		: require("node:sqlite").DatabaseSync;
+	return new DatabaseSync(path);
+}
 `,
 			loader: "js",
 		}));
