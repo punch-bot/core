@@ -130,3 +130,7 @@ Treat npm dependency changes as reviewed code.
 ## License
 
 MIT
+
+## Forks and the Google AI Ultra plan sign-in
+
+Upstream pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only. Punch does not ship pi's OAuth client or register a default `google-ai-ultra` provider in `@punch-bot/cli` or `@punch-bot/ai`. Apps or forks that want Google AI Ultra sign-in must register their own Google OAuth client and pass it to `googleAiUltraProvider(...)`; see "OAuth Providers" in [`packages/ai/README.md`](packages/ai/README.md#oauth-providers).

@@ -17,7 +17,12 @@ import type { ExecOptions } from "../exec.ts";
 import { execCommand } from "../exec.ts";
 import { type McpServerConfig, McpServerRegistry, validateMcpServerConfig } from "../mcp-servers.ts";
 import { readPiManifest } from "../pi-manifest.ts";
-import { createSyntheticSourceInfo, getSyntheticPathSource, isSyntheticPath } from "../source-info.ts";
+import {
+	createSyntheticSourceInfo,
+	getResourcePathKey,
+	getSyntheticPathSource,
+	isSyntheticPath,
+} from "../source-info.ts";
 import { time } from "../timings.ts";
 import type { ModelRouteRequest, VirtualModelDefinition } from "../virtual-models.ts";
 import type {
@@ -27,9 +32,12 @@ import type {
 	ExtensionRuntime,
 	ExtensionVirtualModel,
 	LoadExtensionsResult,
+	PendingNamespace,
 	ProviderConfig,
 	RegisteredCommand,
 	ToolDefinition,
+	ToolNamespace,
+	UsageRecord,
 } from "./types.ts";
 
 const require = createRequire(import.meta.url);
@@ -164,6 +172,7 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		sendMessage: notInitialized,
 		sendUserMessage: notInitialized,
 		appendEntry: notInitialized,
+		appendUsage: notInitialized,
 		setSessionName: notInitialized,
 		getSessionName: notInitialized,
 		setLabel: notInitialized,
@@ -181,6 +190,7 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		pendingProviderRegistrations: [],
 		pendingNativeProviderRegistrations: [],
 		mcpServers: new McpServerRegistry(),
+		pendingNamespaces: new Map(),
 		pendingVirtualModelRegistrations: [],
 		createContext: notInitialized,
 		assertActive,
@@ -203,6 +213,8 @@ export function createExtensionRuntime(): ExtensionRuntime {
 			eventBusUnsubscribers.add(trackedUnsubscribe);
 			return trackedUnsubscribe;
 		},
+		// Nothing can show an error yet. The runner replaces this when it is created.
+		reportError: () => {},
 		// Pre-bind: queue registrations so bindCore() can flush them once the
 		// model registry is available. bindCore() replaces both with direct calls.
 		registerProvider: (name, config, extensionPath = "<unknown>") => {
@@ -354,6 +366,11 @@ function createExtensionAPI(
 			runtime.appendEntry(customType, data);
 		},
 
+		appendUsage(record: UsageRecord): void {
+			assertActive();
+			runtime.appendUsage(record);
+		},
+
 		setSessionName(name: string): void {
 			assertActive();
 			runtime.setSessionName(name);
@@ -382,6 +399,23 @@ function createExtensionAPI(
 		getAllTools() {
 			assertActive();
 			return runtime.getAllTools();
+		},
+
+		registerPendingNamespace(namespace: ToolNamespace, ready: Promise<unknown>) {
+			assertActive();
+			const entry: PendingNamespace = { namespace, ready: ready.then(() => undefined) };
+			runtime.pendingNamespaces.set(namespace.name, entry);
+			// A later declaration of the name replaced this one; its end is the later one's. Readers see a failure.
+			const end = () => {
+				if (runtime.pendingNamespaces.get(namespace.name) === entry)
+					runtime.pendingNamespaces.delete(namespace.name);
+			};
+			entry.ready.then(end, end);
+		},
+
+		getPendingNamespaces() {
+			assertActive();
+			return [...runtime.pendingNamespaces.values()];
 		},
 
 		getSettings() {
@@ -481,7 +515,21 @@ function createExtensionAPI(
 			},
 			on(channel, handler) {
 				assertActive();
-				const unsubscribe = runtime.trackEventBusSubscription(eventBus.on(channel, handler));
+				// Report a throwing handler like other extension errors. The event bus would print it with
+				// console.error, which draws over the interactive TUI (#11264).
+				const reportingHandler = async (data: unknown) => {
+					try {
+						await handler(data);
+					} catch (error) {
+						runtime.reportError({
+							extensionPath: extension.path,
+							event: `events:${channel}`,
+							error: error instanceof Error ? error.message : String(error),
+							stack: error instanceof Error ? error.stack : undefined,
+						});
+					}
+				};
+				const unsubscribe = runtime.trackEventBusSubscription(eventBus.on(channel, reportingHandler));
 				if (state === "loading") loadingUnsubscribers.push(unsubscribe);
 				return unsubscribe;
 			},
@@ -796,9 +844,9 @@ export async function discoverAndLoadExtensions(
 
 	const addPaths = (paths: string[]) => {
 		for (const p of paths) {
-			const resolved = path.resolve(p);
-			if (!seen.has(resolved)) {
-				seen.add(resolved);
+			const pathKey = getResourcePathKey(p);
+			if (!seen.has(pathKey)) {
+				seen.add(pathKey);
 				allPaths.push(p);
 			}
 		}

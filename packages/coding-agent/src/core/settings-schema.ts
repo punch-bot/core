@@ -159,6 +159,9 @@ export const SettingsSchema = Type.Object(
 	{
 		$schema: Type.Optional(Type.String({ description: "JSON Schema reference." })),
 		lastChangelogVersion: Type.Optional(Type.String()),
+		radiusIntroShown: Type.Optional(
+			Type.Boolean({ description: "The Pi to Radius startup animation has played; remove to play it again." }),
+		),
 		extensionChangelogVersions: Type.Optional(
 			Type.Record(Type.String(), Type.String(), {
 				description: "Last seen changelog version per extension package.",
@@ -217,12 +220,6 @@ export const SettingsSchema = Type.Object(
 				minItems: 1,
 				description:
 					'Command `pi update` runs to update Pi itself, in argv form such as ["mise", "use", "-g", "npm:{packageName}@{version}"]. Placeholders: {packageName}, {version}, {installSpec}. PI_SELF_UPDATE_COMMAND takes precedence. Global setting only.',
-			}),
-		),
-		enableInstallTelemetry: Type.Optional(
-			Type.Boolean({
-				description: "Send an anonymous version and update ping after changelog-detected updates.",
-				default: SETTINGS_DEFAULTS.enableInstallTelemetry,
 			}),
 		),
 		packages: Type.Optional(
@@ -296,6 +293,12 @@ export const SettingsSchema = Type.Object(
 		websockets: Type.Optional(
 			Type.Boolean({ description: "Legacy setting migrated to transport.", deprecated: true }),
 		),
+		showCacheMissNotices: Type.Optional(
+			Type.Boolean({
+				description: "Legacy setting migrated to notices.",
+				deprecated: true,
+			}),
+		),
 	},
 	{ additionalProperties: true },
 );
@@ -316,7 +319,8 @@ export type DefaultProjectTrust = NonNullable<SettingsInput["defaultProjectTrust
 export type TransportSetting = NonNullable<SettingsInput["transport"]>;
 export type PackageSource = Static<typeof PackageSourceSchema>;
 export type CacheWarmingMode = NonNullable<SettingsInput["cacheWarming"]>;
-export interface Settings extends Omit<SettingsInput, "queueMode" | "retry" | "skills" | "websockets"> {
+export interface Settings
+	extends Omit<SettingsInput, "queueMode" | "retry" | "showCacheMissNotices" | "skills" | "websockets"> {
 	retry?: RetrySettings;
 	skills?: string[];
 }

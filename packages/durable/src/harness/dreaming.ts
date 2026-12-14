@@ -12,10 +12,7 @@ import { ProviderDoc } from "./provider.ts";
 import type { CompactionResult, Harness, ModelRef, Registry } from "./types.ts";
 import { recordUsage } from "./usage.ts";
 
-/** Background threshold before reserving room for an answer becomes the tighter limit. */
-export function compactionCap(window: number | undefined): number {
-	return window && window > 0 && Number.isFinite(window) ? Math.floor(window * 0.4) : 64_000;
-}
+export { compactionCap } from "./compaction.ts";
 
 const HOUR = 60 * 60_000;
 const LEAD = 5 * 60_000;
@@ -238,7 +235,7 @@ export async function startDreaming(
 						// HookApi erases the outcome type. This hook only runs on CompactionTask.
 						if (candidates.length)
 							void deliver(id, api.taskId as TaskId<CompactionResult>, candidates).catch(options.report);
-						return { summary };
+						return { kind: "summary", summary };
 					},
 				}),
 			],

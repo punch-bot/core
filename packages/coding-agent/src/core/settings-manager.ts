@@ -402,6 +402,20 @@ export class SettingsManager {
 			delete settings.websockets;
 		}
 
+		// Migrate showCacheMissNotices -> notices.*; keys already set in notices win
+		if (typeof settings.showCacheMissNotices === "boolean") {
+			const shown = settings.showCacheMissNotices;
+			const notices = typeof settings.notices === "object" && settings.notices !== null ? settings.notices : {};
+			settings.notices = {
+				cacheMisses: shown,
+				cacheWarming: shown,
+				compactionCosts: shown,
+				reasoningDrops: shown,
+				...notices,
+			};
+		}
+		delete settings.showCacheMissNotices;
+
 		// Migrate old skills object format to new array format
 		if (
 			"skills" in settings &&
@@ -674,6 +688,16 @@ export class SettingsManager {
 	setLastChangelogVersion(version: string): void {
 		this.globalSettings.lastChangelogVersion = version;
 		this.markModified("lastChangelogVersion");
+		this.save();
+	}
+
+	getRadiusIntroShown(): boolean {
+		return this.settings.radiusIntroShown === true;
+	}
+
+	setRadiusIntroShown(): void {
+		this.globalSettings.radiusIntroShown = true;
+		this.markModified("radiusIntroShown");
 		this.save();
 	}
 
@@ -974,16 +998,6 @@ export class SettingsManager {
 	setNpmCommand(command: string[] | undefined): void {
 		this.globalSettings.npmCommand = command ? [...command] : undefined;
 		this.markModified("npmCommand");
-		this.save();
-	}
-
-	getEnableInstallTelemetry(): boolean {
-		return this.settings.enableInstallTelemetry ?? SETTINGS_DEFAULTS.enableInstallTelemetry;
-	}
-
-	setEnableInstallTelemetry(enabled: boolean): void {
-		this.globalSettings.enableInstallTelemetry = enabled;
-		this.markModified("enableInstallTelemetry");
 		this.save();
 	}
 

@@ -1,6 +1,17 @@
 import type { ProviderHeaders, ProviderStreams, StreamOptions } from "../types.ts";
 
 const OPENCODE_SESSION_HEADER = "x-opencode-session";
+const OPENCODE_GO_GLM_MODEL_RE = /(?:^|\/)glm(?:[-.]|$)/i;
+
+/** Whether a model targets the OpenCode Go gateway. */
+export function isOpenCodeGoModel(model: { provider: string; baseUrl: string }): boolean {
+	return model.provider === "opencode-go" || model.baseUrl.includes("opencode.ai/inference/go");
+}
+
+/** Whether a model ID belongs to the GLM family, which rejects `cache_control` on OpenCode Go. */
+export function isOpenCodeGoGlmModel(modelId: string): boolean {
+	return OPENCODE_GO_GLM_MODEL_RE.test(modelId);
+}
 
 function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {
 	const expected = name.toLowerCase();

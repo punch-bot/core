@@ -617,8 +617,6 @@ MIT
 - [@punch-bot/ai](https://www.npmjs.com/package/@punch-bot/ai): Core LLM toolkit
 - [@punch-bot/agent](https://www.npmjs.com/package/@punch-bot/agent): Agent framework
 
-<p align="center">
-  <a href="https://pi.dev">pi.dev</a> domain graciously donated by
-  <br /><br />
-  <a href="https://exe.dev"><img src="docs/images/exy.png" alt="Exy mascot" width="48" /><br />exe.dev</a>
-</p>
+## Forks and the Google AI Ultra plan sign-in
+
+Upstream pi's Google AI Ultra plan sign-in uses a Google OAuth client that Google approved for pi only. Punch does not ship pi's OAuth client or register a default `google-ai-ultra` provider in `@punch-bot/cli` or `@punch-bot/ai`. Apps or forks that want Google AI Ultra sign-in must register their own Google OAuth client and pass it to `googleAiUltraProvider(...)`; see [OAuth Providers](https://github.com/punch-bot/core/blob/main/packages/ai/README.md#oauth-providers) in `@punch-bot/ai`'s README.

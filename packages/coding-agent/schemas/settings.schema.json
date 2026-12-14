@@ -11,6 +11,10 @@
     "lastChangelogVersion": {
       "type": "string"
     },
+    "radiusIntroShown": {
+      "type": "boolean",
+      "description": "The Pi to Radius startup animation has played; remove to play it again."
+    },
     "extensionChangelogVersions": {
       "type": "object",
       "patternProperties": {
@@ -226,11 +230,6 @@
       "minItems": 1,
       "description": "Command `pi update` runs to update Pi itself, in argv form such as [\"mise\", \"use\", \"-g\", \"npm:{packageName}@{version}\"]. Placeholders: {packageName}, {version}, {installSpec}. PI_SELF_UPDATE_COMMAND takes precedence. Global setting only."
     },
-    "enableInstallTelemetry": {
-      "type": "boolean",
-      "description": "Send an anonymous version and update ping after changelog-detected updates.",
-      "default": true
-    },
     "packages": {
       "type": "array",
       "items": {
@@ -415,7 +414,7 @@
           "type": "number",
           "minimum": 0,
           "description": "Estimated tokens available for inline codemode tool declarations.",
-          "default": 3000
+          "default": 0
         }
       }
     },
@@ -488,6 +487,11 @@
     "websockets": {
       "type": "boolean",
       "description": "Legacy setting migrated to transport.",
+      "deprecated": true
+    },
+    "showCacheMissNotices": {
+      "type": "boolean",
+      "description": "Legacy setting migrated to notices.",
       "deprecated": true
     }
   },
