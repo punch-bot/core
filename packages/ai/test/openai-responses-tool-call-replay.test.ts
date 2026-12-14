@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { convertResponsesMessages } from "../src/api/openai-responses-shared.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 import type { AssistantMessage, ToolResultMessage, Usage } from "../src/types.ts";
+import { codexFixture } from "./test-models.ts";
 
 const usage: Usage = {
 	input: 0,
@@ -28,7 +29,7 @@ describe("OpenAI Responses tool call replay", () => {
 	// before later reasoning items, which GPT-6.2 then drops as prefix_mismatch once a Codex WebSocket
 	// continuation ends and the full input is sent again.
 	it("replays function and custom tool calls with the status the API returned", () => {
-		const model = getModel("openai-codex", "gpt-6.2-sol");
+		const model = codexFixture();
 		const assistant: AssistantMessage = {
 			role: "assistant",
 			content: [

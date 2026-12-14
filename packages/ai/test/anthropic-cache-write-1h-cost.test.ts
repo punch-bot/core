@@ -1,7 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
 import { stream as streamAnthropic } from "../src/api/anthropic-messages.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
+import { anthropicFixture, fixtureModel } from "./test-models.ts";
 
 function createSseResponse(events: Array<{ event: string; data: string }>): Response {
 	const body = events.map(({ event, data }) => `event: ${event}\ndata: ${data}\n`).join("\n");
@@ -60,7 +61,7 @@ const context = normalizeContext({ messages: [{ role: "user", content: "hi", tim
 
 describe("Anthropic 1h cache write cost", () => {
 	it("prices the 1h portion at 2x input and the rest at the 5m rate", async () => {
-		const model = getModel("anthropic", "claude-opus-4-8");
+		const model = anthropicFixture();
 		const response = createSseResponse(
 			eventsWithCacheCreation({ ephemeral_5m_input_tokens: 600_000, ephemeral_1h_input_tokens: 400_000 }),
 		);
@@ -76,7 +77,12 @@ describe("Anthropic 1h cache write cost", () => {
 
 	// Regression for #9210: Vercel AI Gateway sends cache usage in message_delta, not message_start.
 	it("prices 1h cache writes reported only in message_delta", async () => {
-		const model = getModel("vercel-ai-gateway", "anthropic/claude-haiku-4.5");
+		const model = fixtureModel<"anthropic-messages">({
+			api: "anthropic-messages",
+			provider: "vercel-ai-gateway",
+			id: "anthropic/claude-test",
+			cost: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+		});
 		const response = createSseResponse([
 			{
 				event: "message_start",
@@ -110,7 +116,7 @@ describe("Anthropic 1h cache write cost", () => {
 	});
 
 	it("falls back to the 5m rate when no breakdown is reported", async () => {
-		const model = getModel("anthropic", "claude-opus-4-8");
+		const model = anthropicFixture();
 		const response = createSseResponse(eventsWithCacheCreation(undefined));
 		const result = await streamAnthropic(model, context, {
 			client: createFakeAnthropicClient(response),

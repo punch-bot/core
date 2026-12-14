@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { convertResponsesMessages } from "../src/api/openai-responses-shared.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 import type { AssistantMessage, ToolResultMessage, Usage } from "../src/types.ts";
+import { openaiResponsesFixture } from "./test-models.ts";
 
 const usage: Usage = {
 	input: 0,
@@ -28,7 +29,7 @@ describe("OpenAI Responses convertResponsesMessages empty tool result", () => {
 	it.each(["", "\r\n", " \n\t"])(
 		"uses '(no tool output)' placeholder for tool result text %j without images",
 		(text) => {
-			const model = getModel("openai", "gpt-4o-mini");
+			const model = openaiResponsesFixture();
 			const now = Date.now();
 			const assistant: AssistantMessage = {
 				role: "assistant",

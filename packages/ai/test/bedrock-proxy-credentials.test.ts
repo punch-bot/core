@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stream as streamBedrock } from "../src/compat.ts";
-import { getBuiltinModel } from "../src/providers/all.ts";
 import type { Context } from "../src/types.ts";
+import { bedrockFixture } from "./test-models.ts";
 
 const context: Context = {
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
@@ -89,7 +89,7 @@ describe("bedrock proxy credentials", () => {
 
 	// Regression test for #12353: profile credential requests must use the proxy too.
 	it("resolves profile credentials through the configured proxy", async () => {
-		const model = getBuiltinModel("amazon-bedrock", "us.anthropic.claude-opus-4-8");
+		const model = bedrockFixture();
 
 		const result = await streamBedrock(model, context, { cacheRetention: "none", profile: "sso" }).result();
 

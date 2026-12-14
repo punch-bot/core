@@ -2,9 +2,10 @@ import type { ResponseStreamEvent } from "openai/resources/responses/responses.j
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stream as streamAzureOpenAIResponses } from "../src/api/azure-openai-responses.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 import type { Api, Context, Model } from "../src/types.ts";
 import { formatUserAgent } from "../src/utils/identity.ts";
+import { azureFixture } from "./test-models.ts";
 
 interface CapturedAzureClientOptions {
 	apiKey: string;
@@ -101,14 +102,14 @@ afterEach(() => {
 
 async function captureClientBaseUrl(baseUrl: string): Promise<string> {
 	process.env.AZURE_OPENAI_BASE_URL = baseUrl;
-	const model = getModel("azure", "gpt-4o-mini");
+	const model = azureFixture();
 	await streamAzureOpenAIResponses(model, normalizeContext(context), { apiKey: "test-api-key" }).result();
 	expect(azureMock.constructorCalls).toHaveLength(1);
 	return azureMock.constructorCalls[0].baseURL;
 }
 
 async function captureClientHeaders(headers?: Record<string, string>): Promise<Record<string, string>> {
-	const model = getModel("azure", "gpt-4o-mini");
+	const model = azureFixture();
 	await streamAzureOpenAIResponses(model, normalizeContext(context), {
 		apiKey: "test-api-key",
 		azureBaseUrl: "https://my-resource.openai.azure.com",
@@ -166,7 +167,7 @@ describe("azure base URL normalization", () => {
 
 	it("throws on invalid URLs", async () => {
 		process.env.AZURE_OPENAI_BASE_URL = "not-a-url";
-		const model = getModel("azure", "gpt-4o-mini");
+		const model = azureFixture();
 		const result = await streamAzureOpenAIResponses(model, normalizeContext(context), {
 			apiKey: "test-api-key",
 		}).result();
@@ -175,7 +176,7 @@ describe("azure base URL normalization", () => {
 	});
 
 	it("clamps prompt_cache_key to OpenAI's 64-character limit", async () => {
-		const model = getModel("azure", "gpt-4o-mini");
+		const model = azureFixture();
 		await streamAzureOpenAIResponses(model, normalizeContext(context), {
 			apiKey: "test-api-key",
 			azureBaseUrl: "https://my-resource.openai.azure.com",
@@ -186,7 +187,7 @@ describe("azure base URL normalization", () => {
 	});
 
 	it("disables server-side response storage", async () => {
-		const model = getModel("azure", "gpt-4o-mini");
+		const model = azureFixture();
 		await streamAzureOpenAIResponses(model, normalizeContext(context), {
 			apiKey: "test-api-key",
 			azureBaseUrl: "https://my-resource.openai.azure.com",
@@ -196,7 +197,7 @@ describe("azure base URL normalization", () => {
 	});
 
 	it("honors supportsStrictMode: false", async () => {
-		const baseModel = getModel("azure", "gpt-4o-mini");
+		const baseModel = azureFixture();
 		const model: Model<"azure-openai-responses"> = {
 			...baseModel,
 			compat: { ...baseModel.compat, supportsStrictMode: false },
@@ -223,7 +224,7 @@ describe("azure base URL normalization", () => {
 
 	it("builds correct default URL from AZURE_OPENAI_RESOURCE_NAME", async () => {
 		process.env.AZURE_OPENAI_RESOURCE_NAME = "my-resource";
-		const model = getModel("azure", "gpt-4o-mini");
+		const model = azureFixture();
 		await streamAzureOpenAIResponses(model, normalizeContext(context), { apiKey: "test-api-key" }).result();
 		expect(azureMock.constructorCalls).toHaveLength(1);
 		expect(azureMock.constructorCalls[0].baseURL).toBe("https://my-resource.openai.azure.com/openai/v1");
@@ -240,7 +241,7 @@ describe("azure provider stream events", () => {
 				response: { id: "resp_azure", status: "completed" },
 			} as ResponseStreamEvent,
 		];
-		const model = getModel("azure", "gpt-4o-mini");
+		const model = azureFixture();
 		const received: unknown[] = [];
 		const eventModels: Model<Api>[] = [];
 		const result = await streamAzureOpenAIResponses(model, normalizeContext(context), {

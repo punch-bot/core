@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { retryGoogleRequest } from "../src/api/google-shared.ts";
-import { getModel } from "../src/compat.ts";
 import type { ProviderResponse } from "../src/types.ts";
+import { googleFixture } from "./test-models.ts";
 
-const model = getModel("google", "gemini-2.5-flash");
+const model = googleFixture();
 
 /** Shaped like @google/genai's ApiError: has `status`, but no `headers`. */
 function googleApiError(status: number): Error {
