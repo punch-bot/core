@@ -13,7 +13,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createModels } from "../src/models.ts";
+import { createModels, hasApi } from "../src/models.ts";
 import { opencodeGoProvider } from "../src/providers/opencode-go.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
 
@@ -42,7 +42,7 @@ describe.skipIf(!runLiveCheck)("OpenCode Go live 1h prompt cache check (>5 min)"
 				? models.getModel("opencode-go", explicitModelId)
 				: models
 						.getModels("opencode-go")
-						.find((m) => m.api === "openai-completions" && m.compat?.cacheControlFormat === "anthropic");
+						.find((m) => hasApi(m, "openai-completions") && m.compat?.cacheControlFormat === "anthropic");
 			expect(model).toBeDefined();
 
 			const sessionId = `pi-ocgo-1h-check-${randomUUID()}`;

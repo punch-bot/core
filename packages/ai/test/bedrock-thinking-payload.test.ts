@@ -361,12 +361,12 @@ describe.skipIf(!hasBedrockCredentials())("Bedrock Claude max tokens E2E", () =>
 				pickLiveModel("amazon-bedrock", {
 					api: "bedrock-converse-stream",
 					reasoning: true,
-					idIncludes: "claude-sonnet-4-6",
+					predicate: (m) => m.id.includes("claude-sonnet-4-6"),
 				}) ??
 				pickLiveModel("amazon-bedrock", {
 					api: "bedrock-converse-stream",
 					reasoning: true,
-					idIncludes: "claude",
+					predicate: (m) => m.id.includes("claude"),
 				});
 			if (!baseModel) return;
 			const model: Model<"bedrock-converse-stream"> = {

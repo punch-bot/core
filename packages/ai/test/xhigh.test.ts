@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { stream, supportsXhigh } from "../src/compat.ts";
+import { stream } from "../src/compat.ts";
+import { getSupportedThinkingLevels } from "../src/models.ts";
 import type { Context, Model } from "../src/types.ts";
 import { requireLiveModelForApi } from "./live-test-models.ts";
 
@@ -19,7 +20,12 @@ describe.skipIf(!process.env.OPENAI_API_KEY)("xhigh reasoning", () => {
 	describe("OpenAI model supporting xhigh", () => {
 		// Note: codex models only support the responses API, not chat completions
 		it("should work with openai-responses", async () => {
-			const model = requireLiveModelForApi("openai", "openai-responses", (m) => supportsXhigh(m), "xhigh-capable");
+			const model = requireLiveModelForApi(
+				"openai",
+				"openai-responses",
+				(m) => getSupportedThinkingLevels(m).includes("xhigh"),
+				"xhigh-capable",
+			);
 			const s = stream(model, makeContext(), { reasoningEffort: "xhigh" });
 			let hasThinking = false;
 
@@ -41,7 +47,7 @@ describe.skipIf(!process.env.OPENAI_API_KEY)("xhigh reasoning", () => {
 			const model = requireLiveModelForApi(
 				"openai",
 				"openai-responses",
-				(m) => m.reasoning && !supportsXhigh(m),
+				(m) => m.reasoning && !getSupportedThinkingLevels(m).includes("xhigh"),
 				"reasoning without xhigh",
 			);
 			const s = stream(model, makeContext(), { reasoningEffort: "xhigh" });
@@ -59,7 +65,7 @@ describe.skipIf(!process.env.OPENAI_API_KEY)("xhigh reasoning", () => {
 			const { compat: _compat, ...baseModel } = requireLiveModelForApi(
 				"openai",
 				"openai-responses",
-				(m) => m.reasoning && !supportsXhigh(m),
+				(m) => m.reasoning && !getSupportedThinkingLevels(m).includes("xhigh"),
 				"reasoning without xhigh",
 			);
 			void _compat;

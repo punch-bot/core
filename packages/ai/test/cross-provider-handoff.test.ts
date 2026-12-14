@@ -246,6 +246,7 @@ async function generateContext(
 		return {
 			messages: [userMessage, assistantResponse],
 			api: model.api,
+			modelId: model.id,
 		};
 	}
 

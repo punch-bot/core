@@ -196,7 +196,7 @@ export function syntheticCatalogSources(
 		modelsDev,
 		modelsDevDecisions: {},
 		openRouter: { chat: [], images: [], classifiers: [] },
-		aiGateway: { chat: [], images: [], classifiers: [] },
+		aiGateway: { chat: [], classifiers: [] },
 		nvidiaModelIds: new Map(),
 		radius: { chat: [], images: [], classifiers: [] },
 		...overrides,

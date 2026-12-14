@@ -118,9 +118,10 @@ const syntheticAzureDeepSeek = buildSyntheticCatalog([openaiProviderDef, deepsee
 				modalities: { input: ["text"], output: ["text"] },
 				capabilities: {
 					tools: { supported: true },
-					reasoning: { supported: true, options: ["low", "medium", "high"] },
+					reasoning: { supported: true, effort: ["low", "medium", "high"] },
 				},
 				limit: { context: 128_000, output: 16_384 },
+				api: {},
 			},
 		},
 	},

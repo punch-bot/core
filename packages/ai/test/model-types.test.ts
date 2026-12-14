@@ -93,16 +93,19 @@ describe("built-in catalog getters", () => {
 	it("return model shapes that can be reassigned within one api", () => {
 		// Compile-time regression check: the return type must not carry literal model ids.
 		type OpenAiModelId = keyof (typeof MODELS)["openai"];
-		function assertReassignable<TIdA extends OpenAiModelId, TIdB extends OpenAiModelId>(
+		function assertReassignable(
 			getBuiltin: typeof getBuiltinModel,
 			getCompat: typeof getCompatModel,
-			idA: TIdA,
-			idB: TIdB,
+			idA: OpenAiModelId,
+			idB: OpenAiModelId,
 		) {
 			let model = getBuiltin("openai", idA);
 			model = getBuiltin("openai", idB);
 			let compat = getCompat("openai", idA);
 			compat = getCompat("openai", idB);
+			const wideId: string = "any-model-id";
+			model = { ...model, id: wideId };
+			compat = { ...compat, id: wideId };
 			return { model, compat };
 		}
 

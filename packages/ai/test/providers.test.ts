@@ -272,10 +272,10 @@ const providerCatalog = buildSyntheticCatalog(
 	},
 );
 
-function getCatalogModel(provider: string, id: string): Model<Api> {
+function getCatalogModel<TApi extends Api = Api>(provider: string, id: string): Model<TApi> {
 	const model = providerCatalog[provider]?.chat.find((m) => m.id === id);
 	if (!model) throw new Error(`Missing synthetic model ${provider}/${id}`);
-	return model;
+	return model as Model<TApi>;
 }
 
 function fakeAuthContext(env: Record<string, string>, files: string[] = []): AuthContext {
@@ -338,14 +338,16 @@ describe("builtin providers", () => {
 	});
 
 	it("stores native constrained-sampling capabilities in model metadata", () => {
-		const gpt4o = getCatalogModel("openai", "gpt-4o");
+		const gpt4o = getCatalogModel<"openai-responses">("openai", "gpt-4o");
 		expect(gpt4o.compat?.supportsStrictMode).toBe(true);
 		expect(gpt4o.compat?.supportsOpenAIGrammarTools).toBeUndefined();
-		expect(getCatalogModel("openai", "gpt-5.4").compat).toMatchObject({
+		expect(getCatalogModel<"openai-responses">("openai", "gpt-5.4").compat).toMatchObject({
 			supportsStrictMode: true,
 			supportsOpenAIGrammarTools: true,
 		});
-		expect(getCatalogModel("anthropic", "claude-haiku-4-5").compat?.supportsStrictTools).toBe(true);
+		expect(getCatalogModel<"anthropic-messages">("anthropic", "claude-haiku-4-5").compat?.supportsStrictTools).toBe(
+			true,
+		);
 		const copilotClaude = getBuiltinModels("github-copilot").filter((model) => model.api === "anthropic-messages");
 		expect(copilotClaude.length).toBeGreaterThan(0);
 		for (const model of copilotClaude) expect(model.compat).toMatchObject({ supportsStrictTools: true });
@@ -353,11 +355,15 @@ describe("builtin providers", () => {
 
 	// #12316
 	it("sends effort changes in the conversation and warms the cache on GitHub Copilot", () => {
-		const opus = getCatalogModel("github-copilot", "claude-opus-5.5");
+		const opus = getCatalogModel<"anthropic-messages">("github-copilot", "claude-opus-5.5");
 		expect(opus.compat?.supportsMidConvoEffort).toBe(true);
 		expect(opus.promptCache).toEqual({ short: 300, long: 3600 });
-		expect(getCatalogModel("github-copilot", "gpt-6-sol").compat?.supportsMidConvoEffort).toBe(true);
-		expect(getCatalogModel("github-copilot", "gpt-5.6-sol").compat?.supportsMidConvoEffort).toBeUndefined();
+		expect(getCatalogModel<"openai-responses">("github-copilot", "gpt-6-sol").compat?.supportsMidConvoEffort).toBe(
+			true,
+		);
+		expect(
+			getCatalogModel<"openai-responses">("github-copilot", "gpt-5.6-sol").compat?.supportsMidConvoEffort,
+		).toBeUndefined();
 	});
 
 	it("keeps the conservative resize profile on every vision model", () => {
