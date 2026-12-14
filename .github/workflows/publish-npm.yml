@@ -1,6 +1,9 @@
 name: Publish npm
 
 on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
       tag:
@@ -20,14 +23,15 @@ concurrency:
 
 jobs:
   validate:
-    if: github.ref == 'refs/heads/main'
+    # A pushed release tag publishes for real. A manual run must start from main and is a dry run unless dry_run is false.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       source_sha: ${{ steps.release.outputs.source_sha }}
     env:
-      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
     steps:
       - name: Validate tag format
         shell: bash
@@ -38,7 +42,7 @@ jobs:
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: refs/tags/${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -157,7 +161,7 @@ jobs:
       # npm authenticates through trusted publishing (OIDC) for packages that have this workflow configured as their
       # trusted publisher, and falls back to NPM_TOKEN when it is set. A package's first publish needs the token.
       - name: Publish npm packages with provenance
-        if: ${{ !inputs.dry_run }}
+        if: ${{ github.event_name == 'push' || !inputs.dry_run }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/publish.mjs
