@@ -18,7 +18,8 @@ models.setProvider(anthropicProvider());
 // 2. Look up a model and check auth.
 // ---------------------------------------------------------------------------
 
-const model = models.getModel("anthropic", "claude-haiku-4-5");
+const anthropicModels = models.getModels("anthropic");
+const model = anthropicModels.find((m) => m.id.includes("haiku")) ?? anthropicModels[0];
 if (!model) throw new Error("model not found");
 
 const auth = await models.getAuth(model.provider);

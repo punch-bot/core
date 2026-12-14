@@ -1,7 +1,8 @@
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
-import { complete, getModel } from "../src/compat.ts";
+import { complete } from "../src/compat.ts";
 import type { Context, Model } from "../src/types.ts";
+import { mistralFixture } from "./test-models.ts";
 
 interface MistralToolPayload {
 	tools?: Array<{
@@ -17,7 +18,7 @@ interface MistralToolPayload {
 describe("Mistral tool schema serialization", () => {
 	it("strips TypeBox symbol keys before the SDK validates tool schemas", async () => {
 		const model: Model<"mistral-conversations"> = {
-			...getModel("mistral", "mistral-medium-latest"),
+			...mistralFixture(),
 			baseUrl: "http://127.0.0.1:9",
 			compat: { supportsStrictMode: true },
 		};
@@ -65,7 +66,7 @@ describe("Mistral tool schema serialization", () => {
 	// #12148: Mistral Large 4 stalls for minutes before strict tool calls.
 	it("does not send strict tools unless the model enables strict mode", async () => {
 		const model: Model<"mistral-conversations"> = {
-			...getModel("mistral", "mistral-large-4"),
+			...mistralFixture(),
 			baseUrl: "http://127.0.0.1:9",
 		};
 		const context: Context = {

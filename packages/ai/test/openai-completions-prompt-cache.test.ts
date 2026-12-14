@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import basetenProviderDef from "../catalog/providers/baseten.ts";
+import fireworksProviderDef from "../catalog/providers/fireworks.ts";
 import { stream as streamOpenAICompletions } from "../src/api/openai-completions.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 import type { Model } from "../src/types.ts";
+import { buildSyntheticCatalog, fixtureModel, openaiCompletionsFixture, syntheticSourceModel } from "./test-models.ts";
 
 interface FakeOpenAIClientOptions {
 	apiKey: string;
@@ -81,12 +84,7 @@ describe("openai-completions prompt caching", () => {
 	});
 
 	function createModel(overrides: Partial<Model<"openai-completions">> = {}): Model<"openai-completions"> {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini");
-		return {
-			...(baseModel as Omit<Model<"openai-completions">, "api">),
-			api: "openai-completions",
-			...overrides,
-		};
+		return openaiCompletionsFixture(overrides);
 	}
 
 	async function captureRequest(
@@ -258,7 +256,9 @@ describe("openai-completions prompt caching", () => {
 	it.each(["accounts/fireworks/models/glm-5p3", "accounts/fireworks/routers/glm-5p3-fast"] as const)(
 		"sends Fireworks session affinity for %s",
 		async (modelId) => {
-			const model = getModel("fireworks", modelId);
+			const model = buildSyntheticCatalog([fireworksProviderDef], {
+				"fireworks-ai": { models: { [modelId]: syntheticSourceModel(modelId) } },
+			}).fireworks.chat[0] as Model<"openai-completions">;
 			const { headers } = await captureRequest({ sessionId: "fireworks-session" }, model);
 
 			expect(headers["x-session-affinity"]).toBe("fireworks-session");
@@ -266,7 +266,9 @@ describe("openai-completions prompt caching", () => {
 	);
 
 	it("sends Baseten session affinity for built-in catalog models", async () => {
-		const model = getModel("baseten", "zai-org/GLM-5.2");
+		const model = buildSyntheticCatalog([basetenProviderDef], {
+			baseten: { models: { "zai-org/GLM-test": syntheticSourceModel("zai-org/GLM-test") } },
+		}).baseten.chat[0] as Model<"openai-completions">;
 		const { headers } = await captureRequest({ sessionId: "baseten-catalog-session" }, model);
 
 		expect(headers["x-session-affinity"]).toBe("baseten-catalog-session");
@@ -303,7 +305,11 @@ describe("openai-completions prompt caching", () => {
 	});
 
 	it("sends OpenRouter session-affinity header by default for built-in OpenRouter models", async () => {
-		const model = getModel("openrouter", "auto");
+		const model = fixtureModel<"openai-completions">({
+			api: "openai-completions",
+			provider: "openrouter",
+			id: "auto",
+		});
 		const { payload, headers } = await captureRequest({ sessionId: "session-openrouter" }, model);
 
 		expect(payload?.session_id).toBeUndefined();

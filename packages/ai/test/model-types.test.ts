@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getModel as getCompatModel } from "../src/compat.ts";
+import { MODELS } from "../src/models.generated.ts";
 import {
 	createModels,
 	createProvider,
@@ -91,13 +92,31 @@ describe("chat models without a type", () => {
 describe("built-in catalog getters", () => {
 	it("return model shapes that can be reassigned within one api", () => {
 		// Compile-time regression check: the return type must not carry literal model ids.
-		let model = getBuiltinModel("openai", "gpt-4o-mini");
-		model = getBuiltinModel("openai", "gpt-4o");
-		let compat = getCompatModel("openai", "gpt-4o-mini");
-		compat = getCompatModel("openai", "gpt-4o");
+		type OpenAiModelId = keyof (typeof MODELS)["openai"];
+		function assertReassignable(
+			getBuiltin: typeof getBuiltinModel,
+			getCompat: typeof getCompatModel,
+			idA: OpenAiModelId,
+			idB: OpenAiModelId,
+		) {
+			let model = getBuiltin("openai", idA);
+			expect(model.id).toBe(idA);
+			model = getBuiltin("openai", idB);
+			let compat = getCompat("openai", idA);
+			expect(compat.id).toBe(idA);
+			compat = getCompat("openai", idB);
+			expect(model.id).toBe(idB);
+			expect(compat).toEqual(model);
+			const wideId: string = "any-model-id";
+			model = { ...model, id: wideId };
+			compat = { ...compat, id: wideId };
+			return { model, compat };
+		}
 
-		expect(model.id).toBe("gpt-4o");
-		expect(compat.id).toBe("gpt-4o");
+		const [first, second = first] = Object.keys(MODELS.openai) as OpenAiModelId[];
+		const { model, compat } = assertReassignable(getBuiltinModel, getCompatModel, first, second);
+		expect(model.id).toBe("any-model-id");
+		expect(compat.id).toBe("any-model-id");
 	});
 });
 

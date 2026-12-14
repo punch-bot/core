@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
+import openaiCodexProviderDef from "../catalog/providers/openai-codex.ts";
 import { streamSimple as streamSimpleOpenAICodexResponses } from "../src/api/openai-codex-responses.ts";
-import { clampThinkingLevel, getModel, getSupportedThinkingLevels, normalizeContext } from "../src/compat.ts";
+import { clampThinkingLevel, getSupportedThinkingLevels } from "../src/models.ts";
 import type { Model } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
+import { buildSyntheticCatalog } from "./test-models.ts";
+
+const codexCatalog = buildSyntheticCatalog([openaiCodexProviderDef], {});
+
+function getCodexModel(id: string): Model<"openai-codex-responses"> {
+	const model = codexCatalog["openai-codex"].chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic openai-codex model ${id}`);
+	return model as Model<"openai-codex-responses">;
+}
 
 function mockToken(): string {
 	const payload = Buffer.from(
@@ -51,7 +62,7 @@ describe("max thinking level", () => {
 	it.each(["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-luna", "gpt-6-sol"] as const)(
 		"exposes xhigh and max for openai-codex/%s",
 		(modelId) => {
-			const model = getModel("openai-codex", modelId);
+			const model = getCodexModel(modelId);
 			expect(model).toBeDefined();
 			expect(model?.thinkingLevelMap).toMatchObject({ xhigh: "xhigh", max: "max" });
 			expect(getSupportedThinkingLevels(model!)).toEqual([
@@ -96,7 +107,7 @@ describe("max thinking level", () => {
 		"gpt-6.2-sol",
 		"gpt-6.3-astra",
 	] as const)("sends max as the initial reasoning.effort for openai-codex/%s", async (modelId) => {
-		expect(await captureCodexMaxRequest(getModel("openai-codex", modelId))).toMatchObject({
+		expect(await captureCodexMaxRequest(getCodexModel(modelId))).toMatchObject({
 			reasoning: { effort: "max", summary: "auto" },
 			input: expect.not.arrayContaining([expect.objectContaining({ type: "configuration_update" })]),
 		});

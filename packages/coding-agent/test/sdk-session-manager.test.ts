@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getModel } from "@punch-bot/ai/compat";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
+import { anthropicTestModel } from "./test-models.ts";
 
 describe("createAgentSession session manager defaults", () => {
 	let tempDir: string;
@@ -26,7 +26,7 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("uses agentDir for the default persisted session path", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-6");
+		const model = anthropicTestModel();
 		expect(model).toBeTruthy();
 
 		const { session } = await createAgentSession({
@@ -47,7 +47,7 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("keeps an explicit sessionManager override", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-6");
+		const model = anthropicTestModel();
 		expect(model).toBeTruthy();
 
 		const sessionManager = SessionManager.inMemory(cwd);
@@ -65,7 +65,7 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("derives cwd from an explicit sessionManager when cwd is omitted", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-6");
+		const model = anthropicTestModel();
 		expect(model).toBeTruthy();
 
 		const sessionCwd = join(tempDir, "session-project");
@@ -94,7 +94,7 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("exposes current session state to the built-in bash tool", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-6");
+		const model = anthropicTestModel();
 		expect(model).toBeTruthy();
 
 		const { session } = await createAgentSession({

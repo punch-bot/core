@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent } from "@punch-bot/agent";
 import { type AssistantMessage, createAssistantMessageEventStream, fauxAssistantMessage } from "@punch-bot/ai";
-import { getModel, streamSimple } from "@punch-bot/ai/compat";
+import { streamSimple } from "@punch-bot/ai/compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSession } from "../src/core/agent-session.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import { anthropicTestModel } from "./test-models.ts";
 import { createTestResourceLoader } from "./utilities.ts";
 
 describe("AgentSession auto-compaction queue resume", () => {
@@ -22,7 +23,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 		tempDir = join(tmpdir(), `pi-auto-compaction-queue-${Date.now()}`);
 		mkdirSync(tempDir, { recursive: true });
 
-		const model = getModel("anthropic", "claude-sonnet-4-6")!;
+		const model = anthropicTestModel();
 		const agent = new Agent({
 			streamFn: streamSimple,
 			initialState: {

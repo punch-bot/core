@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { stream } from "../src/api/anthropic-messages.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 import type { AssistantMessage, Context } from "../src/types.ts";
+import { pickLiveModelForApi } from "./live-test-models.ts";
 
 const enabled = Boolean(process.env.ANTHROPIC_API_KEY);
-const model = getModel("anthropic", "claude-fable-5-1");
+const model = pickLiveModelForApi(
+	"anthropic",
+	"anthropic-messages",
+	(m) => m.compat?.supportsMidConvoEffort === true && m.thinkingLevelMap?.off === null,
+);
 const user = (content: string, timestamp: number) => ({ role: "user" as const, content, timestamp });
 
 function strictBinding(payload: unknown): unknown {
@@ -20,7 +25,7 @@ function strictBinding(payload: unknown): unknown {
 }
 
 async function request(context: Context, effort: "low" | "high"): Promise<AssistantMessage> {
-	return stream(model, normalizeContext(context), {
+	return stream(model!, normalizeContext(context), {
 		apiKey: process.env.ANTHROPIC_API_KEY,
 		cacheRetention: "none",
 		maxTokens: 1536,
@@ -31,7 +36,7 @@ async function request(context: Context, effort: "low" | "high"): Promise<Assist
 	}).result();
 }
 
-describe.skipIf(!enabled)("Anthropic thinking binding conformance", () => {
+describe.skipIf(!enabled || !model)("Anthropic thinking binding conformance", () => {
 	it("replays managed effort markers required by signed Fable thinking", { timeout: 120000 }, async () => {
 		const firstUser = user("Compute 982451653 multiplied by 961748941. Return only the integer.", 1);
 		const first = await request({ messages: [firstUser] }, "low");

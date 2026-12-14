@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
+import cloudflareWorkersAiProviderDef from "../catalog/providers/cloudflare-workers-ai.ts";
 import { convertMessages } from "../src/api/openai-completions.ts";
-import { getModel, normalizeContext, stream } from "../src/compat.ts";
+import { normalizeContext, stream } from "../src/compat.ts";
 import type { AssistantMessage, Model, OpenAICompletionsCompat, Usage } from "../src/types.ts";
+import { buildSyntheticCatalog, openaiCompletionsFixture, syntheticSourceModel } from "./test-models.ts";
+
+const workersAiCatalog = buildSyntheticCatalog([cloudflareWorkersAiProviderDef], {
+	"cloudflare-workers-ai": {
+		models: {
+			"@cf/ibm-granite/granite-4.0-h-micro": syntheticSourceModel("@cf/ibm-granite/granite-4.0-h-micro"),
+			"@cf/meta/llama-3.3-70b-instruct-fp8-fast": syntheticSourceModel("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
+			"@cf/openai/gpt-oss-120b": syntheticSourceModel("@cf/openai/gpt-oss-120b"),
+			"@cf/openai/gpt-oss-20b": syntheticSourceModel("@cf/openai/gpt-oss-20b"),
+			"@cf/zai-org/glm-5.3": syntheticSourceModel("@cf/zai-org/glm-5.3"),
+		},
+	},
+});
 
 const emptyUsage: Usage = {
 	input: 0,
@@ -49,8 +63,7 @@ const baseCompat: Omit<
 };
 
 function buildModel(): Model<"openai-completions"> {
-	const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini");
-	return { ...baseModel, api: "openai-completions", input: ["text", "image"] };
+	return openaiCompletionsFixture({ input: ["text", "image"] });
 }
 
 function buildContext(model: Model<"openai-completions">) {
@@ -91,7 +104,10 @@ describe("requiresNonNullAssistantContent", () => {
 		["@cf/openai/gpt-oss-20b", ""],
 		["@cf/zai-org/glm-5.3", null],
 	] as const)("sends %s tool-call-only assistant content as %j", async (id, content) => {
-		const model = getModel("cloudflare-workers-ai", id);
+		const model = workersAiCatalog["cloudflare-workers-ai"].chat.find(
+			(m) => m.id === id,
+		) as Model<"openai-completions">;
+		expect(model).toBeDefined();
 		let payload: unknown;
 		await stream(model, buildContext(model), {
 			apiKey: "test",

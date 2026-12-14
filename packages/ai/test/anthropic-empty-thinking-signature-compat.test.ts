@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { getModel, getModels, streamSimple } from "../src/compat.ts";
-import type { AssistantMessage, Context, Model } from "../src/types.ts";
+import fireworksProviderDef from "../catalog/providers/fireworks.ts";
+import { getModels, streamSimple } from "../src/compat.ts";
+import { hasApi } from "../src/models.ts";
+import type { Api, AssistantMessage, Context, Model } from "../src/types.ts";
+import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
 
 interface AnthropicPayload {
 	messages?: Array<{
@@ -99,9 +102,11 @@ describe("Anthropic empty thinking signature compat", () => {
 
 	// Regression for #9676: Vercel AI Gateway emits unsigned thinking for translated models.
 	it("allows empty thinking signatures for every Vercel AI Gateway model", () => {
-		const models = getModels("vercel-ai-gateway");
+		const models: Model<Api>[] = getModels("vercel-ai-gateway");
 		expect(models.length).toBeGreaterThan(0);
-		expect(models.every((model) => model.compat?.allowEmptySignature === true)).toBe(true);
+		expect(
+			models.every((model) => hasApi(model, "anthropic-messages") && model.compat?.allowEmptySignature === true),
+		).toBe(true);
 	});
 
 	// Regression for #9323: Fireworks emits unsigned thinking that must survive replay.
@@ -111,7 +116,15 @@ describe("Anthropic empty thinking signature compat", () => {
 		"accounts/fireworks/models/qwen3p8-2p4t-a95b",
 		"accounts/fireworks/models/ember-1",
 	] as const)("preserves unsigned thinking for Fireworks %s", async (modelId) => {
-		const model = getModel("fireworks", modelId);
+		const model = buildSyntheticCatalog([fireworksProviderDef], {
+			"fireworks-ai": {
+				models: {
+					[modelId]: syntheticSourceModel(modelId, {
+						api: { messages: { base_url: "https://api.fireworks.ai/inference" } },
+					}),
+				},
+			},
+		}).fireworks.chat[0] as Model<"anthropic-messages">;
 		expect(model.compat?.allowEmptySignature).toBe(true);
 		const context = makeContext("", "internal reasoning", "fireworks", modelId);
 		const assistant = context.messages[1] as AssistantMessage;

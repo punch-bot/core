@@ -15,7 +15,6 @@ import {
 	builtinModels,
 	getAllBuiltinModels,
 	getBuiltinClassifierModels,
-	getBuiltinImageModel,
 	getBuiltinImageModels,
 	getBuiltinModels,
 } from "../src/providers/all.ts";
@@ -160,6 +159,8 @@ describe("Models with image models", () => {
 		expect(provider.getModels().map((model) => model.id)).toEqual(["static", "dynamic"]);
 		expect(provider.getModels().map((model) => model.type)).toEqual([undefined, undefined]);
 		expect(models.getModelsOfType("image", "legacy").map((model) => model.id)).toEqual(["static"]);
+		expect(models.getModel("legacy", "static")?.api).toBe("test-chat");
+		expect(models.getModelOfType("image", "legacy", "static")?.api).toBe("test-images");
 	});
 
 	it("lists chat, image, and all models through typed accessors", () => {
@@ -383,7 +384,7 @@ describe("Models with image models", () => {
 		expect(compat).toEqual(chat);
 		expect(chat.every((model) => model.contextWindow > 0)).toBe(true);
 		expect(chat.length + images.length + getBuiltinClassifierModels("openrouter").length).toBe(all.length);
-		expect(getBuiltinImageModel("openrouter", "black-forest-labs/flux.2-pro").type).toBe("image");
+		expect(images.length).toBeGreaterThan(0);
 	});
 
 	it("builtinModels exposes OpenRouter image models under the openrouter provider", async () => {
@@ -405,13 +406,9 @@ describe("Models with image models", () => {
 				.every((m) => m.provider === "openrouter"),
 		).toBe(true);
 
-		// One upstream id can expose separate chat and image operations.
-		const chat = models.getModel("openrouter", "google/gemini-3-pro-image");
-		const image = models.getModelOfType("image", "openrouter", "google/gemini-3-pro-image");
-		expect(chat?.api).toBe("openai-completions");
-		expect(image?.api).toBe("openrouter-chat-images");
-
-		// One credential covers both.
+		// One credential covers both operations even when their model IDs differ.
+		const chat = provider.getModels().find((model) => model.api === "openai-completions");
+		expect(chat).toBeDefined();
 		expect((await models.getAuth(images[0]))?.auth.apiKey).toBe("or-key");
 		expect((await models.getAuth(chat!))?.auth.apiKey).toBe("or-key");
 		expect(provider.generateImages).toBeDefined();

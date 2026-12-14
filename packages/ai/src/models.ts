@@ -1090,7 +1090,7 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	 * `model.api` for mixed-API providers. Optional when `images` or
 	 * `classifiers` is given.
 	 */
-	api?: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
+	api?: ProviderStreams | Partial<Record<NoInfer<TApi>, ProviderStreams>>;
 	/** Image-generation implementations keyed by `model.api`. */
 	images?: Partial<Record<ImageApi, ProviderImages>>;
 	/** Classifier implementations keyed by `model.api`. */

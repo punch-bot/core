@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import azureProviderDef from "../catalog/providers/azure.ts";
+import deepseekProviderDef from "../catalog/providers/deepseek.ts";
+import openaiProviderDef from "../catalog/providers/openai.ts";
+import { normalizeContext } from "../src/compat.ts";
 import { azureProvider } from "../src/providers/azure.ts";
-import type { AssistantMessage, Context } from "../src/types.ts";
+import type { AssistantMessage, Context, Model } from "../src/types.ts";
+import { azureFixture, buildSyntheticCatalog } from "./test-models.ts";
 
 interface FakeOpenAIClientOptions {
 	apiKey: string;
@@ -103,8 +107,28 @@ const context = normalizeContext({
 	messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
 });
 
-function deepSeekModel() {
-	return getModel("azure", "deepseek-v4-pro");
+const syntheticAzureDeepSeek = buildSyntheticCatalog([openaiProviderDef, deepseekProviderDef, azureProviderDef], {
+	openai: { models: {} },
+	deepseek: {
+		models: {
+			"deepseek-v4-pro": {
+				id: "deepseek-v4-pro",
+				type: "chat",
+				name: "DeepSeek V4 Pro",
+				modalities: { input: ["text"], output: ["text"] },
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high"] },
+				},
+				limit: { context: 128_000, output: 16_384 },
+				api: {},
+			},
+		},
+	},
+}).azure.chat.find((m) => m.id === "deepseek-v4-pro") as Model<"openai-completions">;
+
+function deepSeekModel(): Model<"openai-completions"> {
+	return syntheticAzureDeepSeek;
 }
 
 // Regression for #9645: Azure Foundry rejects DeepSeek's thinking field and every prompt cache parameter here.
@@ -267,7 +291,7 @@ describe("azure Chat Completions endpoint resolution", () => {
 
 describe("azure api map", () => {
 	it("still routes Responses models to the Responses api", async () => {
-		await azure.stream(getModel("azure", "gpt-4o-mini"), context, { apiKey: "test-key" }).result();
+		await azure.stream(azureFixture(), context, { apiKey: "test-key" }).result();
 
 		expect(mockState.dispatchedTo).toBe("responses");
 	});

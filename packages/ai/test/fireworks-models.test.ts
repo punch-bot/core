@@ -2,11 +2,73 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import { stream as streamAnthropic } from "../src/api/anthropic-messages.ts";
-import { getModel, normalizeContext, streamSimple } from "../src/compat.ts";
+import fireworksProviderDef from "../catalog/providers/fireworks.ts";
+import { stream as streamAnthropic, streamSimple as streamSimpleAnthropic } from "../src/api/anthropic-messages.ts";
+import { streamSimple as streamSimpleOpenAICompletions } from "../src/api/openai-completions.ts";
 import { findEnvKeys, getEnvApiKey } from "../src/env-api-keys.ts";
 import { getSupportedThinkingLevels } from "../src/models.ts";
 import type { Context, Model, Tool } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
+import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
+
+const fireworksCatalog = buildSyntheticCatalog([fireworksProviderDef], {
+	"fireworks-ai": {
+		models: {
+			"accounts/fireworks/models/deepseek-v4p1-flash": syntheticSourceModel(
+				"accounts/fireworks/models/deepseek-v4p1-flash",
+				{
+					modalities: { input: ["text", "image"], output: ["text"] },
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, toggle: true, effort: ["low", "high", "max"] },
+					},
+				},
+			),
+			"accounts/fireworks/models/qwen3p8-max": syntheticSourceModel("accounts/fireworks/models/qwen3p8-max", {
+				capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: true } },
+			}),
+			"accounts/fireworks/models/qwen3p8-2p4t-a95b": syntheticSourceModel(
+				"accounts/fireworks/models/qwen3p8-2p4t-a95b",
+				{
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "xhigh"] },
+					},
+				},
+			),
+			"accounts/fireworks/models/glm-5p3": syntheticSourceModel("accounts/fireworks/models/glm-5p3", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "high", "max"] },
+				},
+			}),
+			"accounts/fireworks/routers/glm-5p3-fast": syntheticSourceModel("accounts/fireworks/routers/glm-5p3-fast", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "high", "max"] },
+				},
+			}),
+			"accounts/fireworks/models/kimi-k3": syntheticSourceModel("accounts/fireworks/models/kimi-k3", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high", "max"] },
+				},
+			}),
+			"accounts/fireworks/routers/kimi-k3-fast": syntheticSourceModel("accounts/fireworks/routers/kimi-k3-fast", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high", "max"] },
+				},
+			}),
+		},
+	},
+});
+
+function getFireworksModel(id: string): Model<"anthropic-messages" | "openai-completions"> {
+	const model = fireworksCatalog.fireworks.chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic fireworks model ${id}`);
+	return model as Model<"anthropic-messages" | "openai-completions">;
+}
 
 const originalFireworksApiKey = process.env.FIREWORKS_API_KEY;
 
@@ -20,7 +82,7 @@ afterEach(() => {
 
 describe("Fireworks models", () => {
 	it("registers non-GLM, non-Kimi-K3 models via Anthropic-compatible Messages API", () => {
-		const model = getModel("fireworks", "accounts/fireworks/models/deepseek-v4p1-flash");
+		const model = getFireworksModel("accounts/fireworks/models/deepseek-v4p1-flash");
 
 		expect(model).toBeDefined();
 		expect(model.api).toBe("anthropic-messages");
@@ -31,8 +93,8 @@ describe("Fireworks models", () => {
 	});
 
 	it("aligns GLM 5.3 Fast with GLM 5.3's OpenAI-compatible config", () => {
-		const base = getModel("fireworks", "accounts/fireworks/models/glm-5p3");
-		const fast = getModel("fireworks", "accounts/fireworks/routers/glm-5p3-fast");
+		const base = getFireworksModel("accounts/fireworks/models/glm-5p3");
+		const fast = getFireworksModel("accounts/fireworks/routers/glm-5p3-fast");
 
 		expect(fast.api).toBe(base.api);
 		expect(fast.baseUrl).toBe(base.baseUrl);
@@ -43,11 +105,11 @@ describe("Fireworks models", () => {
 	it.each(["accounts/fireworks/models/glm-5p3", "accounts/fireworks/routers/glm-5p3-fast"] as const)(
 		"omits unsupported long cache retention for %s",
 		async (modelId) => {
-			const model = getModel("fireworks", modelId);
+			const model = getFireworksModel(modelId) as Model<"openai-completions">;
 			let payload: Record<string, unknown> | undefined;
-			const response = streamSimple(
+			const response = streamSimpleOpenAICompletions(
 				model,
-				{ messages: [{ role: "user", content: "test", timestamp: 0 }] },
+				normalizeContext({ messages: [{ role: "user", content: "test", timestamp: 0 }] }),
 				{
 					apiKey: "test-fireworks-key",
 					cacheRetention: "long",
@@ -66,8 +128,8 @@ describe("Fireworks models", () => {
 	);
 
 	it("routes Kimi K3 through the OpenAI-compatible API with native effort controls", async () => {
-		const base = getModel("fireworks", "accounts/fireworks/models/kimi-k3");
-		const fast = getModel("fireworks", "accounts/fireworks/routers/kimi-k3-fast");
+		const base = getFireworksModel("accounts/fireworks/models/kimi-k3") as Model<"openai-completions">;
+		const fast = getFireworksModel("accounts/fireworks/routers/kimi-k3-fast") as Model<"openai-completions">;
 		const compat = {
 			supportsStore: false,
 			supportsStrictMode: true,
@@ -98,9 +160,9 @@ describe("Fireworks models", () => {
 		expect(fast.thinkingLevelMap).toEqual(thinkingLevelMap);
 
 		let payload: Record<string, unknown> | undefined;
-		const response = streamSimple(
+		const response = streamSimpleOpenAICompletions(
 			base,
-			{ messages: [{ role: "user", content: "test", timestamp: 0 }] },
+			normalizeContext({ messages: [{ role: "user", content: "test", timestamp: 0 }] }),
 			{
 				apiKey: "test-fireworks-key",
 				reasoning: "max",
@@ -121,16 +183,16 @@ describe("Fireworks models", () => {
 		["accounts/fireworks/models/qwen3p8-max", ["off", "low", "medium", "xhigh"]],
 		["accounts/fireworks/models/qwen3p8-2p4t-a95b", ["off", "low", "medium", "xhigh"]],
 	] as const)("sends native Messages effort levels for %s", async (modelId, levels) => {
-		const model = getModel("fireworks", modelId);
+		const model = getFireworksModel(modelId) as Model<"anthropic-messages">;
 		expect(model.api).toBe("anthropic-messages");
 		expect(model.compat?.forceAdaptiveThinking).toBe(true);
 		expect(getSupportedThinkingLevels(model)).toEqual(levels);
 
 		for (const level of levels) {
 			let payload: Record<string, unknown> | undefined;
-			await streamSimple(
+			await streamSimpleAnthropic(
 				model,
-				{ messages: [{ role: "user", content: "test", timestamp: 0 }] },
+				normalizeContext({ messages: [{ role: "user", content: "test", timestamp: 0 }] }),
 				{
 					apiKey: "test-fireworks-key",
 					reasoning: level === "off" ? undefined : level,
@@ -155,7 +217,7 @@ describe("Fireworks models", () => {
 		["accounts/fireworks/models/kimi-k3", ["low", "high", "max"]],
 		["accounts/fireworks/routers/kimi-k3-fast", ["low", "high", "max"]],
 	] as const)("exposes distinct native effort levels for %s", (modelId, levels) => {
-		expect(getSupportedThinkingLevels(getModel("fireworks", modelId))).toEqual(levels);
+		expect(getSupportedThinkingLevels(getFireworksModel(modelId))).toEqual(levels);
 	});
 
 	it("keeps non-adaptive Messages models on budget-based thinking", async () => {
@@ -163,9 +225,9 @@ describe("Fireworks models", () => {
 		const model = createFireworksModel();
 		expect(model.compat?.forceAdaptiveThinking).toBeUndefined();
 		let payload: Record<string, unknown> | undefined;
-		await streamSimple(
+		await streamSimpleAnthropic(
 			model,
-			{ messages: [{ role: "user", content: "test", timestamp: 0 }] },
+			normalizeContext({ messages: [{ role: "user", content: "test", timestamp: 0 }] }),
 			{
 				apiKey: "test-fireworks-key",
 				reasoning: "high",
@@ -187,7 +249,7 @@ describe("Fireworks models", () => {
 	});
 
 	it("sets Fireworks-specific compat for session affinity and unsupported tool fields", () => {
-		const model = getModel("fireworks", "accounts/fireworks/models/deepseek-v4p1-flash");
+		const model = getFireworksModel("accounts/fireworks/models/deepseek-v4p1-flash") as Model<"anthropic-messages">;
 
 		expect(model.compat).toBeDefined();
 		expect(model.compat?.sendSessionAffinityHeaders).toBe(true);

@@ -19,12 +19,12 @@ import { allowNetwork } from "./test-network-env.ts";
 
 const legacyRevision = `sha256-${"a".repeat(64)}`;
 const mixedApiRevision = `sha256-${"b".repeat(64)}`;
-const modelId = "anthropic/claude-sonnet-5";
+const modelId = "anthropic/claude-protocol-test";
 // Newer than the bundled catalog, so the client applies the remote overlay.
 const lastModified = new Date("2099-01-01T00:00:00Z").toUTCString();
 const commonModel = {
 	id: modelId,
-	name: "Claude Sonnet 5",
+	name: "Claude protocol test",
 	provider: "openrouter",
 	reasoning: true,
 	input: ["text"],
@@ -135,7 +135,7 @@ describe("model catalog protocol with the current client", () => {
 
 		const expectedModel =
 			selectModelCatalog(index, VERSION)?.revision === legacyRevision ? legacyModel : mixedApiModel;
-		const model = runtime.getModel("openrouter", modelId);
+		const model = runtime.getModel(expectedModel.provider, expectedModel.id);
 		expect(model).toMatchObject({ api: expectedModel.api, baseUrl: expectedModel.baseUrl });
 		if (!model) throw new Error(`Missing model: openrouter/${modelId}`);
 

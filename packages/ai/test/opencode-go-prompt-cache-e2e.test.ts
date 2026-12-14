@@ -8,18 +8,18 @@
  *     node ../../node_modules/vitest/dist/cli.js --run --maxWorkers=1 test/opencode-go-prompt-cache-e2e.test.ts
  *
  * Optional overrides:
- *   PI_OPENCODE_GO_CACHE_MODEL (default: "kimi-k3.1-pro")
+ *   PI_OPENCODE_GO_CACHE_MODEL (defaults to the first cache-control-enabled OpenCode Go completions model)
  *   PI_OPENCODE_GO_CACHE_WAIT_MS (default: 310000, i.e. 5m 10s)
  */
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createModels } from "../src/models.ts";
+import { createModels, hasApi } from "../src/models.ts";
 import { opencodeGoProvider } from "../src/providers/opencode-go.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
 
 const runLiveCheck = process.env.PI_RUN_OPENCODE_GO_CACHE_CHECK === "1" && Boolean(process.env.OPENCODE_API_KEY);
 const waitMs = Number(process.env.PI_OPENCODE_GO_CACHE_WAIT_MS ?? 310_000);
-const modelId = process.env.PI_OPENCODE_GO_CACHE_MODEL ?? "kimi-k3.1-pro";
+const explicitModelId = process.env.PI_OPENCODE_GO_CACHE_MODEL;
 
 // Build a deterministic ~3k-token prefix so the request clears minimum cacheable prompt thresholds.
 const LARGE_SYSTEM_PROMPT = [
@@ -38,7 +38,11 @@ describe.skipIf(!runLiveCheck)("OpenCode Go live 1h prompt cache check (>5 min)"
 			expect(waitMs).toBeGreaterThan(5 * 60_000);
 			const models = createModels();
 			models.setProvider(opencodeGoProvider());
-			const model = models.getModel("opencode-go", modelId);
+			const model = explicitModelId
+				? models.getModel("opencode-go", explicitModelId)
+				: models
+						.getModels("opencode-go")
+						.find((m) => hasApi(m, "openai-completions") && m.compat?.cacheControlFormat === "anthropic");
 			expect(model).toBeDefined();
 
 			const sessionId = `pi-ocgo-1h-check-${randomUUID()}`;

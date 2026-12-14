@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { clampMaxTokensToContext } from "../src/api/simple-options.ts";
-import { getModel } from "../src/compat.ts";
 import type { AssistantMessage, Model } from "../src/types.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
+import { openaiCompletionsFixture } from "./test-models.ts";
 
 const WINDOW = 1_048_576;
 
 function modelWith(maxTokens: number, contextWindow = WINDOW): Model<"openai-completions"> {
-	const { compat: _compat, ...base } = getModel("openai", "gpt-4o-mini")!;
-	return { ...base, api: "openai-completions", contextWindow, maxTokens };
+	return openaiCompletionsFixture({ contextWindow, maxTokens });
 }
 
 // The last assistant usage anchors the estimate, so the estimated input is exactly `inputTokens`.

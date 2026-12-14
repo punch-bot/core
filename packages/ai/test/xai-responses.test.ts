@@ -1,13 +1,75 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import xaiProviderDef from "../catalog/providers/xai.ts";
 import { stream as streamOpenAICompletions } from "../src/api/openai-completions.ts";
 import type { OpenAIResponsesOptions } from "../src/api/openai-responses.ts";
 import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
 import { getSupportedThinkingLevels } from "../src/models.ts";
-import { XAI_MODELS } from "../src/providers/xai.models.ts";
-import { xaiProvider } from "../src/providers/xai.ts";
 import type { Context, Model } from "../src/types.ts";
 import { formatUserAgent } from "../src/utils/identity.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
+import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
+
+const xaiCatalog = buildSyntheticCatalog([xaiProviderDef], {
+	xai: {
+		models: {
+			"grok-3": syntheticSourceModel("grok-3"),
+			"grok-3-fast": syntheticSourceModel("grok-3-fast"),
+			"grok-4.20-0309-non-reasoning": syntheticSourceModel("grok-4.20-0309-non-reasoning"),
+			"grok-4.20-0309-reasoning": syntheticSourceModel("grok-4.20-0309-reasoning"),
+			"grok-build-0.1": syntheticSourceModel("grok-build-0.1"),
+			"grok-code-fast-1": syntheticSourceModel("grok-code-fast-1"),
+			"grok-4.3": syntheticSourceModel("grok-4.3", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["none", "low", "medium", "high", "xhigh"] },
+				},
+			}),
+			"grok-4.5": syntheticSourceModel("grok-4.5", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high", "xhigh"] },
+				},
+			}),
+			"grok-4.6": syntheticSourceModel("grok-4.6", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high", "xhigh"] },
+				},
+			}),
+			"grok-4.7": syntheticSourceModel("grok-4.7", {
+				modalities: { input: ["text", "image"], output: ["text"] },
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high", "xhigh"] },
+				},
+				limit: { context: 500_000, output: 500_000 },
+				cost: {
+					text: {
+						input: {
+							price: 2,
+							cache: { read: 0.5, write: 0 },
+							overrides: [{ when: { context: { gt: 200_000 } }, price: 4, cache: { read: 1, write: 0 } }],
+						},
+						output: {
+							price: 6,
+							overrides: [{ when: { context: { gt: 200_000 } }, price: 12 }],
+						},
+					},
+				},
+			}),
+		},
+	},
+});
+
+const syntheticXaiModels = Object.fromEntries(
+	xaiCatalog.xai.chat.map((model) => [model.id, model as Model<"openai-responses">]),
+) as Record<string, Model<"openai-responses">>;
+
+function getXaiModel(id: string): Model<"openai-responses"> {
+	const model = syntheticXaiModels[id];
+	if (!model) throw new Error(`Missing synthetic xai model ${id}`);
+	return model;
+}
 
 const PI_USER_AGENT = formatUserAgent();
 
@@ -102,7 +164,7 @@ async function captureRequest(
 		return completedResponse();
 	});
 
-	const result = await xaiProvider().stream(model, normalizeContext(context), options).result();
+	const result = await streamOpenAIResponses(model, normalizeContext(context), options).result();
 	expect(result.stopReason, result.errorMessage).toBe("stop");
 	expect(captured).toBeDefined();
 	return captured!;
@@ -122,22 +184,22 @@ describe("xAI Responses provider", () => {
 			"grok-build-0.1",
 			"grok-code-fast-1",
 		]) {
-			expect(Object.keys(XAI_MODELS)).not.toContain(modelId);
+			expect(Object.keys(syntheticXaiModels)).not.toContain(modelId);
 		}
 	});
 
 	it("routes every built-in xAI model through Responses", () => {
-		for (const model of Object.values(XAI_MODELS)) {
+		for (const model of Object.values(syntheticXaiModels)) {
 			expect(model.api, model.id).toBe("openai-responses");
 		}
-		expect(getSupportedThinkingLevels(XAI_MODELS["grok-4.5"])).toEqual(["low", "medium", "high", "xhigh"]);
-		expect(getSupportedThinkingLevels(XAI_MODELS["grok-4.6"])).toEqual(["low", "medium", "high", "xhigh"]);
-		expect(getSupportedThinkingLevels(XAI_MODELS["grok-4.7"])).toEqual(["low", "medium", "high", "xhigh"]);
-		expect(getSupportedThinkingLevels(XAI_MODELS["grok-4.3"])).toEqual(["off", "low", "medium", "high", "xhigh"]);
+		expect(getSupportedThinkingLevels(getXaiModel("grok-4.5"))).toEqual(["low", "medium", "high", "xhigh"]);
+		expect(getSupportedThinkingLevels(getXaiModel("grok-4.6"))).toEqual(["low", "medium", "high", "xhigh"]);
+		expect(getSupportedThinkingLevels(getXaiModel("grok-4.7"))).toEqual(["low", "medium", "high", "xhigh"]);
+		expect(getSupportedThinkingLevels(getXaiModel("grok-4.3"))).toEqual(["off", "low", "medium", "high", "xhigh"]);
 	});
 
 	it("includes Grok 4.7 capabilities and long-context pricing", () => {
-		expect(XAI_MODELS["grok-4.7"]).toMatchObject({
+		expect(getXaiModel("grok-4.7")).toMatchObject({
 			api: "openai-responses",
 			reasoning: true,
 			input: ["text", "image"],
@@ -163,7 +225,7 @@ describe("xAI Responses provider", () => {
 
 	it("uses /responses with bearer auth and xAI-compatible request fields", async () => {
 		const captured = await captureRequest(
-			XAI_MODELS["grok-4.5"],
+			getXaiModel("grok-4.5"),
 			{
 				systemPrompt: "You are a careful coding assistant.",
 				messages: [{ role: "user", content: "hello", timestamp: 1 }],
@@ -202,7 +264,7 @@ describe("xAI Responses provider", () => {
 
 	it("requests encrypted reasoning without an effort override", async () => {
 		const captured = await captureRequest(
-			XAI_MODELS["grok-4.5"],
+			getXaiModel("grok-4.5"),
 			{ messages: [{ role: "user", content: "hello", timestamp: 1 }] },
 			{ apiKey: "xai-test-token" },
 		);
@@ -217,7 +279,7 @@ describe("xAI Responses provider", () => {
 
 	it("uses /responses for Grok 4.7 with xhigh effort and encrypted reasoning", async () => {
 		const captured = await captureRequest(
-			XAI_MODELS["grok-4.7"],
+			getXaiModel("grok-4.7"),
 			{
 				systemPrompt: "You are a careful coding assistant.",
 				messages: [{ role: "user", content: "hello", timestamp: 1 }],
@@ -240,7 +302,7 @@ describe("xAI Responses provider", () => {
 
 	it("uses /responses for Grok 4.3", async () => {
 		const captured = await captureRequest(
-			XAI_MODELS["grok-4.3"],
+			getXaiModel("grok-4.3"),
 			{
 				messages: [{ role: "user", content: "hello", timestamp: 1 }],
 			},
@@ -267,7 +329,7 @@ describe("xAI Responses provider", () => {
 		});
 
 		const openaiModel: Model<"openai-responses"> = {
-			...XAI_MODELS["grok-4.5"],
+			...getXaiModel("grok-4.5"),
 			provider: "openai",
 			baseUrl: "https://api.openai.com/v1",
 		};
@@ -283,7 +345,7 @@ describe("xAI Responses provider", () => {
 
 	it("lets explicit headers override the default Responses User-Agent", async () => {
 		const captured = await captureRequest(
-			XAI_MODELS["grok-4.5"],
+			getXaiModel("grok-4.5"),
 			{ messages: [{ role: "user", content: "hello", timestamp: 1 }] },
 			{ apiKey: "xai-test-token", headers: { "User-Agent": "custom-agent" } },
 		);

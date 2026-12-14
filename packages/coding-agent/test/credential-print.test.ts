@@ -6,6 +6,7 @@ import { resolveCredentialForPrint } from "../src/cli/credential-print.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 import { main } from "../src/main.ts";
+import { fixtureModel } from "./test-models.ts";
 
 async function createRuntime(credentials: AuthStorage): Promise<ModelRuntime> {
 	return ModelRuntime.create({
@@ -14,6 +15,16 @@ async function createRuntime(credentials: AuthStorage): Promise<ModelRuntime> {
 		modelsStore: new InMemoryModelsStore(),
 		allowModelNetwork: false,
 	});
+}
+
+function registerOpenAIModel(runtime: ModelRuntime): string {
+	const { provider, baseUrl, ...model } = fixtureModel({
+		provider: "openai",
+		api: "openai-responses",
+		id: "credential-print-test",
+	});
+	runtime.registerProvider(provider, { baseUrl, models: [model] });
+	return model.id;
 }
 
 describe("credential print commands", () => {
@@ -32,8 +43,9 @@ describe("credential print commands", () => {
 			}),
 		);
 
-		// anthropic has no gpt-5.5; an uncatalogued id on a configured provider must not count as a match.
-		await expect(resolveCredentialForPrint(parseArgs(["--model", "gpt-5.5"]), runtime, "api_key")).resolves.toBe(
+		// Only OpenAI lists this model, even though both providers are configured.
+		const id = registerOpenAIModel(runtime);
+		await expect(resolveCredentialForPrint(parseArgs(["--model", id]), runtime, "api_key")).resolves.toBe(
 			"openai-test-key",
 		);
 	});
@@ -43,8 +55,9 @@ describe("credential print commands", () => {
 		vi.stubEnv("OPENAI_API_KEY", "env-test-key");
 		try {
 			const runtime = await createRuntime(AuthStorage.inMemory({}));
+			const id = registerOpenAIModel(runtime);
 			await expect(
-				resolveCredentialForPrint(parseArgs(["--model", "openai/gpt-5.5"]), runtime, "api_key"),
+				resolveCredentialForPrint(parseArgs(["--model", `openai/${id}`]), runtime, "api_key"),
 			).resolves.toBe("env-test-key");
 		} finally {
 			vi.unstubAllEnvs();

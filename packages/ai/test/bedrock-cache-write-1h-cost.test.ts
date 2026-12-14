@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { bedrockFixture } from "./test-models.ts";
 
 vi.mock("@aws-sdk/client-bedrock-runtime", () => {
 	class BedrockRuntimeServiceException extends Error {}
@@ -59,9 +60,9 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
 });
 
 import { stream as streamBedrock } from "../src/api/bedrock-converse-stream.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 
-const model = getModel("amazon-bedrock", "us.anthropic.claude-opus-4-8");
+const model = bedrockFixture();
 const context = normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: Date.now() }] });
 
 describe("Bedrock 1h cache write cost", () => {

@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Provider } from "@punch-bot/ai";
-import { getModel } from "@punch-bot/ai/compat";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
@@ -11,9 +10,10 @@ import type { ExtensionFactory } from "../src/core/sdk.ts";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
+import { anthropicTestModel } from "./test-models.ts";
 
 function nativeAnthropicProvider(baseUrl: string): Provider {
-	const model = { ...getModel("anthropic", "claude-sonnet-4-6")!, baseUrl };
+	const model = { ...anthropicTestModel(), baseUrl };
 	return {
 		id: "anthropic",
 		name: "Native Anthropic",
@@ -55,10 +55,11 @@ describe("AgentSession dynamic provider registration", () => {
 		const sessionManager = SessionManager.inMemory();
 		const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
 		await authStorage.modify("anthropic", async () => ({ type: "api_key", key: "test-key" }));
-		const modelRuntime = await ModelRuntime.create({
-			credentials: authStorage,
-			modelsPath: join(agentDir, "models.json"),
-		});
+		const modelRuntime = await ModelRuntime.create({ credentials: authStorage, modelsPath: null });
+		const model = anthropicTestModel();
+		// A model-level URL would take precedence over the provider overrides under test.
+		const { provider, baseUrl, ...definition } = model;
+		modelRuntime.registerProvider(provider, { baseUrl, models: [definition] });
 		const resourceLoader = new DefaultResourceLoader({
 			cwd: tempDir,
 			agentDir,
@@ -70,7 +71,7 @@ describe("AgentSession dynamic provider registration", () => {
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir,
-			model: getModel("anthropic", "claude-sonnet-4-6")!,
+			model,
 			settingsManager,
 			sessionManager,
 			modelRuntime,

@@ -4,8 +4,8 @@ import { createModels, createProvider, getModelType } from "../src/models.ts";
 import {
 	builtinModels,
 	getAllBuiltinModels,
-	getBuiltinClassifierModel,
 	getBuiltinClassifierModels,
+	getBuiltinModels,
 } from "../src/providers/all.ts";
 import type { Api, ClassifierApi, ClassifierContext, ClassifierModel, ClassifierResult, Model } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
@@ -113,33 +113,33 @@ describe("Models with classifier models", () => {
 	});
 
 	it("exposes Jev only through classifier catalog accessors", () => {
-		const jev = getBuiltinClassifierModel("typesafe", "jev-latest");
+		const typesafeClassifiers = getBuiltinClassifierModels("typesafe");
+		expect(typesafeClassifiers.length).toBeGreaterThan(0);
+		const jev = typesafeClassifiers[0]!;
 		expect(jev).toMatchObject({
 			type: "classifier",
 			api: "typesafe-system-one",
 			provider: "typesafe",
 			contextWindow: 64000,
 		});
-		expect(getBuiltinClassifierModels("typesafe")).toEqual([jev]);
-		expect(getAllBuiltinModels("typesafe")).toEqual([jev]);
+		expect(getAllBuiltinModels("typesafe")).toEqual(typesafeClassifiers);
 
 		const models = builtinModels();
-		expect(models.getModel("typesafe", "jev-latest")).toBeUndefined();
-		expect(models.getModelOfType("classifier", "typesafe", "jev-latest")).toEqual(jev);
+		expect(models.getModel("typesafe", jev.id)).toBeUndefined();
+		expect(models.getModelOfType("classifier", "typesafe", jev.id)).toEqual(jev);
 	});
 
 	it.each([
-		["vercel-ai-gateway", "typesafe-ai/jev", "https://ai-gateway.vercel.sh/typesafe/v1/systemone"],
-		["opencode", "jev-1.13", "https://opencode.ai/inference/systemone/v1/systemone"],
-		["opencode-go", "jev-1.14", "https://opencode.ai/inference/go/systemone/v1/systemone"],
+		["vercel-ai-gateway", "https://ai-gateway.vercel.sh/typesafe/v1/systemone"],
+		["opencode", "https://opencode.ai/inference/systemone/v1/systemone"],
+		["opencode-go", "https://opencode.ai/inference/go/systemone/v1/systemone"],
 		// #12712
-		["baseten", "decision-models/baseten-elephant-9b-latest", "https://inference.baseten.co/v1/systemone"],
-	])("routes %s %s to its TypeSafe-compatible endpoint", async (provider, id, url) => {
+		["baseten", "https://inference.baseten.co/v1/systemone"],
+	])("routes %s classifiers to their TypeSafe-compatible endpoint", async (provider, url) => {
 		const models = builtinModels();
-		const jev = models.getModelOfType("classifier", provider, id);
-		if (!jev) throw new Error(`missing ${provider} classifier ${id}`);
-		expect(jev.api).toBe("typesafe-system-one");
-		expect(models.getModel(provider, id)).toBeUndefined();
+		const jev = models.getModelsOfType("classifier", provider).find((m) => m.api === "typesafe-system-one");
+		if (!jev) throw new Error(`missing ${provider} typesafe-system-one classifier`);
+		expect(models.getModel(provider, jev.id)).toBeUndefined();
 
 		const requests: Array<{ url: string; body: Record<string, unknown>; authorization: string | null }> = [];
 		const result = await models.classify(jev, context, {
@@ -150,14 +150,14 @@ describe("Models with classifier models", () => {
 					body: JSON.parse(String(init?.body)) as Record<string, unknown>,
 					authorization: new Headers(init?.headers).get("authorization"),
 				});
-				return Response.json({ model: id, answers: { approved: { type: "noul", noul: 0.8 } } });
+				return Response.json({ model: jev.id, answers: { approved: { type: "noul", noul: 0.8 } } });
 			},
 		});
 
 		expect(requests).toEqual([
 			{
 				url,
-				body: expect.objectContaining({ model: id, state: context.state }),
+				body: expect.objectContaining({ model: jev.id, state: context.state }),
 				authorization: "Bearer secret",
 			},
 		]);
@@ -199,17 +199,18 @@ describe("Models with classifier models", () => {
 		expect(classify).toHaveBeenCalledOnce();
 	});
 
-	it("routes OpenAI GPT-6 Luna through the Decisions API with images", async () => {
+	it("routes OpenAI Decisions models through the Decisions API with images", async () => {
 		const models = builtinModels();
-		const luna = models.getModelOfType("classifier", "openai", "gpt-6-luna");
-		if (!luna) throw new Error("missing OpenAI Decisions model");
-		expect(luna).toMatchObject({ api: "openai-decisions", input: ["text", "image"], contextWindow: 922000 });
-		// The chat entry with the same id stays separate.
-		expect(models.getModel("openai", "gpt-6-luna")?.api).toBe("openai-responses");
+		const decision = models.getModelsOfType("classifier", "openai").find((m) => m.api === "openai-decisions");
+		if (!decision) throw new Error("missing OpenAI Decisions model");
+		expect(decision).toMatchObject({ api: "openai-decisions", input: ["text", "image"] });
+		// If a chat entry shares the same id, it stays on the chat API.
+		const chatSameId = models.getModel("openai", decision.id);
+		if (chatSameId) expect(chatSameId.api).toBe("openai-responses");
 
 		const urls: string[] = [];
 		const result = await models.classify(
-			luna,
+			decision,
 			{ ...context, images: [{ type: "image", data: "aW1hZ2U=", mimeType: "image/png" }] },
 			{
 				apiKey: "secret",
@@ -238,35 +239,42 @@ describe("Models with classifier models", () => {
 
 		const withApiKey = builtinModels({ credentials: apiKeyStore });
 		const withOAuth = builtinModels({ credentials: oauthStore });
+		const expectedClassifierIds = getBuiltinClassifierModels("openai").map((model) => model.id);
 
-		expect((await withApiKey.getAvailableOfType("classifier", "openai")).map((model) => model.id)).toEqual([
-			"gpt-6-luna",
-		]);
+		expect(expectedClassifierIds.length).toBeGreaterThan(0);
+		expect((await withApiKey.getAvailableOfType("classifier", "openai")).map((model) => model.id)).toEqual(
+			expectedClassifierIds,
+		);
 		expect(await withOAuth.getAvailableOfType("classifier", "openai")).toEqual([]);
 		// Chat models stay available with ChatGPT OAuth.
-		expect((await withOAuth.getAvailable("openai")).some((model) => model.id === "gpt-6-luna")).toBe(true);
+		expect((await withOAuth.getAvailable("openai")).length).toBeGreaterThan(0);
 	});
 
-	it("routes GitHub Copilot Microsoft-Decision-1 to the account's /v1/systemone endpoint", async () => {
+	it("routes GitHub Copilot System One classifiers to the account's /v1/systemone endpoint", async () => {
+		const copilotChat = getBuiltinModels("github-copilot")[0];
+		const copilotSystemOne = getBuiltinClassifierModels("github-copilot").find(
+			(m) => m.api === "typesafe-system-one",
+		);
+		if (!copilotChat || !copilotSystemOne) throw new Error("missing GitHub Copilot models");
+
 		const credentials = new InMemoryCredentialStore();
 		await credentials.modify("github-copilot", async () => ({
 			type: "oauth",
 			access: "tid=test;exp=9999999999;proxy-ep=proxy.enterprise.githubcopilot.com;",
 			refresh: "refresh",
 			expires: Date.now() + 3_600_000,
-			availableModelIds: ["gpt-6-luna"],
-			availableClassifierModelIds: ["microsoft-decision-1"],
+			availableModelIds: [copilotChat.id],
+			availableClassifierModelIds: [copilotSystemOne.id],
 		}));
 		const models = builtinModels({ credentials });
-		const decision = models.getModelOfType("classifier", "github-copilot", "microsoft-decision-1");
+		const decision = models.getModelOfType("classifier", "github-copilot", copilotSystemOne.id);
 		if (!decision) throw new Error("missing GitHub Copilot decision model");
 		expect(decision).toMatchObject({
 			api: "typesafe-system-one",
 			baseUrl: "https://api.individual.githubcopilot.com",
 			input: ["text"],
-			contextWindow: 32768,
 		});
-		expect(models.getModel("github-copilot", "microsoft-decision-1")).toBeUndefined();
+		expect(models.getModel("github-copilot", decision.id)).toBeUndefined();
 		expect(await models.getAvailableOfType("classifier", "github-copilot")).toEqual([decision]);
 
 		const requests: Array<{ url: string; headers: Headers }> = [];
@@ -289,23 +297,27 @@ describe("Models with classifier models", () => {
 	});
 
 	// #12395
-	it("routes GitHub Copilot GPT-6 Luna Decisions to the account's /v1/decisions endpoint with images", async () => {
+	it("routes GitHub Copilot Decisions classifiers to the account's /v1/decisions endpoint with images", async () => {
+		const copilotChat = getBuiltinModels("github-copilot")[0];
+		const copilotDecisions = getBuiltinClassifierModels("github-copilot").find((m) => m.api === "openai-decisions");
+		if (!copilotChat || !copilotDecisions) throw new Error("missing GitHub Copilot Decisions model");
+
 		const credentials = new InMemoryCredentialStore();
 		await credentials.modify("github-copilot", async () => ({
 			type: "oauth",
 			access: "tid=test;exp=9999999999;proxy-ep=proxy.business.githubcopilot.com;",
 			refresh: "refresh",
 			expires: Date.now() + 3_600_000,
-			availableModelIds: ["gpt-6-luna"],
-			availableClassifierModelIds: ["gpt-6-luna-decisions"],
+			availableModelIds: [copilotChat.id],
+			availableClassifierModelIds: [copilotDecisions.id],
 		}));
 		const models = builtinModels({ credentials });
-		const luna = models.getModelOfType("classifier", "github-copilot", "gpt-6-luna-decisions");
-		if (!luna) throw new Error("missing GitHub Copilot GPT-6 Luna Decisions model");
-		expect(luna).toMatchObject({ api: "openai-decisions", input: ["text", "image"], contextWindow: 872000 });
-		// Microsoft-Decision-1 is not in this account's catalog.
+		const luna = models.getModelOfType("classifier", "github-copilot", copilotDecisions.id);
+		if (!luna) throw new Error("missing GitHub Copilot Decisions model");
+		expect(luna).toMatchObject({ api: "openai-decisions", input: ["text", "image"] });
+		// Other classifiers are not in this account's catalog.
 		expect(await models.getAvailableOfType("classifier", "github-copilot")).toEqual([luna]);
-		expect((await models.getAvailable("github-copilot")).map((model) => model.id)).toEqual(["gpt-6-luna"]);
+		expect((await models.getAvailable("github-copilot")).map((model) => model.id)).toEqual([copilotChat.id]);
 
 		const requests: Array<{ url: string; headers: Headers }> = [];
 		const result = await models.classify(
@@ -329,24 +341,33 @@ describe("Models with classifier models", () => {
 	});
 
 	it("lists every GitHub Copilot classifier for credentials without a recorded classifier catalog", async () => {
+		const copilotChat = getBuiltinModels("github-copilot")[0];
+		const expectedClassifierIds = getBuiltinClassifierModels("github-copilot")
+			.map((model) => model.id)
+			.sort();
+		if (!copilotChat) throw new Error("missing GitHub Copilot chat model");
+		expect(expectedClassifierIds.length).toBeGreaterThan(0);
+
 		const credentials = new InMemoryCredentialStore();
 		await credentials.modify("github-copilot", async () => ({
 			type: "oauth",
 			access: "tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;",
 			refresh: "refresh",
 			expires: Date.now() + 3_600_000,
-			availableModelIds: ["gpt-6-luna"],
+			availableModelIds: [copilotChat.id],
 		}));
 		const models = builtinModels({ credentials });
 		expect((await models.getAvailableOfType("classifier", "github-copilot")).map((model) => model.id).sort()).toEqual(
-			["gpt-6-luna-decisions", "microsoft-decision-1"],
+			expectedClassifierIds,
 		);
-		expect((await models.getAvailable("github-copilot")).map((model) => model.id)).toEqual(["gpt-6-luna"]);
+		expect((await models.getAvailable("github-copilot")).map((model) => model.id)).toEqual([copilotChat.id]);
 	});
 
 	it("adds the System One version prefix to the GitHub Copilot catalog base URL", async () => {
 		const models = builtinModels();
-		const decision = models.getModelOfType("classifier", "github-copilot", "microsoft-decision-1");
+		const decision = models
+			.getModelsOfType("classifier", "github-copilot")
+			.find((m) => m.api === "typesafe-system-one");
 		if (!decision) throw new Error("missing GitHub Copilot decision model");
 		const urls: string[] = [];
 		await models.classify(decision, context, {

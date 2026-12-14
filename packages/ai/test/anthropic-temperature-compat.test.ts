@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { getModel, streamSimple } from "../src/compat.ts";
+import anthropicProviderDef from "../catalog/providers/anthropic.ts";
+import { streamSimple } from "../src/compat.ts";
 import type { Context, Model, SimpleStreamOptions } from "../src/types.ts";
+import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
+
+const syntheticAnthropicModels = new Map(
+	buildSyntheticCatalog([anthropicProviderDef], {
+		anthropic: {
+			models: {
+				"claude-opus-4-7": syntheticSourceModel("claude-opus-4-7"),
+				"claude-opus-4-8": syntheticSourceModel("claude-opus-4-8"),
+				"claude-sonnet-5": syntheticSourceModel("claude-sonnet-5"),
+				"claude-opus-4-6": syntheticSourceModel("claude-opus-4-6"),
+				"claude-sonnet-4-6": syntheticSourceModel("claude-sonnet-4-6"),
+			},
+		},
+	}).anthropic.chat.map((m) => [m.id, m as Model<"anthropic-messages">]),
+);
+const anthropicModel = (id: string) => syntheticAnthropicModels.get(id)!;
 
 interface AnthropicTemperaturePayload {
 	temperature?: number;
@@ -66,37 +83,37 @@ async function capturePayload(
 
 describe("Anthropic temperature compatibility", () => {
 	it("omits temperature for Claude Opus 4.7", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-7"), { temperature: 0 });
+		const payload = await capturePayload(anthropicModel("claude-opus-4-7"), { temperature: 0 });
 
 		expect(payload.temperature).toBeUndefined();
 	});
 
 	it("omits temperature for Claude Opus 4.8", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-8"), { temperature: 0 });
+		const payload = await capturePayload(anthropicModel("claude-opus-4-8"), { temperature: 0 });
 
 		expect(payload.temperature).toBeUndefined();
 	});
 
 	it("omits default temperature for Claude Opus 4.7", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-7"), { temperature: 1 });
+		const payload = await capturePayload(anthropicModel("claude-opus-4-7"), { temperature: 1 });
 
 		expect(payload.temperature).toBeUndefined();
 	});
 
 	it("omits temperature for Claude Sonnet 5", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-sonnet-5"), { temperature: 0 });
+		const payload = await capturePayload(anthropicModel("claude-sonnet-5"), { temperature: 0 });
 
 		expect(payload.temperature).toBeUndefined();
 	});
 
 	it("keeps temperature for Claude Opus 4.6", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-6"), { temperature: 0 });
+		const payload = await capturePayload(anthropicModel("claude-opus-4-6"), { temperature: 0 });
 
 		expect(payload.temperature).toBe(0);
 	});
 
 	it("keeps temperature for Claude Sonnet 4.6", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-sonnet-4-6"), { temperature: 0 });
+		const payload = await capturePayload(anthropicModel("claude-sonnet-4-6"), { temperature: 0 });
 
 		expect(payload.temperature).toBe(0);
 	});

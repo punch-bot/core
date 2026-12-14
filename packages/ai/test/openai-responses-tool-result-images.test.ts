@@ -5,8 +5,9 @@ import type { ResponseFunctionCallOutputItemList } from "openai/resources/respon
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import type { Api, Context, Model, StreamOptions, Tool, ToolResultMessage } from "../src/compat.ts";
-import { complete, getModel } from "../src/compat.ts";
+import { complete } from "../src/compat.ts";
 import { hasAzureOpenAICredentials, resolveAzureDeploymentName } from "./azure-utils.ts";
+import { pickLiveModelForApi } from "./live-test-models.ts";
 import { resolveApiKey } from "./oauth.ts";
 
 type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
@@ -144,32 +145,38 @@ async function verifyToolResultImagesStayInFunctionCallOutput<TApi extends Api>(
 }
 
 describe("Responses API tool result images", () => {
-	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Responses Provider (gpt-5-mini)", () => {
-		const model = getModel("openai", "gpt-5-mini");
-
+	const openaiModel = pickLiveModelForApi(
+		"openai",
+		"openai-responses",
+		(m) => m.reasoning && m.input.includes("image"),
+	);
+	describe.skipIf(!process.env.OPENAI_API_KEY || !openaiModel)("OpenAI Responses Provider", () => {
 		it("should send tool result images in function_call_output", { retry: 3, timeout: 30000 }, async () => {
-			await verifyToolResultImagesStayInFunctionCallOutput(model, { reasoningEffort: "low" });
+			await verifyToolResultImagesStayInFunctionCallOutput(openaiModel!, { reasoningEffort: "low" });
 		});
 	});
 
-	describe.skipIf(!hasAzureOpenAICredentials())("Azure OpenAI Responses Provider (gpt-4o-mini)", () => {
-		const model = getModel("azure", "gpt-4o-mini");
-		const azureDeploymentName = resolveAzureDeploymentName(model.id);
+	const azureModel = pickLiveModelForApi("azure", "azure-openai-responses", (m) => m.input.includes("image"));
+	describe.skipIf(!hasAzureOpenAICredentials() || !azureModel)("Azure OpenAI Responses Provider", () => {
+		const azureDeploymentName = azureModel ? resolveAzureDeploymentName(azureModel.id) : undefined;
 		const azureOptions = azureDeploymentName ? { azureDeploymentName } : {};
 
 		it("should send tool result images in function_call_output", { retry: 3, timeout: 30000 }, async () => {
-			await verifyToolResultImagesStayInFunctionCallOutput(model, azureOptions);
+			await verifyToolResultImagesStayInFunctionCallOutput(azureModel!, azureOptions);
 		});
 	});
 
-	describe("GitHub Copilot Responses Provider (gpt-6-luna)", () => {
-		const model = getModel("github-copilot", "gpt-6-luna");
-
-		it.skipIf(!githubCopilotToken)(
+	const copilotModel = pickLiveModelForApi(
+		"github-copilot",
+		"openai-responses",
+		(m) => m.reasoning && m.input.includes("image"),
+	);
+	describe("GitHub Copilot Responses Provider", () => {
+		it.skipIf(!githubCopilotToken || !copilotModel)(
 			"should send tool result images in function_call_output",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await verifyToolResultImagesStayInFunctionCallOutput(model, {
+				await verifyToolResultImagesStayInFunctionCallOutput(copilotModel!, {
 					apiKey: githubCopilotToken,
 					reasoningEffort: "low",
 				});
@@ -177,14 +184,17 @@ describe("Responses API tool result images", () => {
 		);
 	});
 
-	describe("OpenAI Codex Responses Provider (gpt-6.1-sol)", () => {
-		const model = getModel("openai-codex", "gpt-6.1-sol");
-
-		it.skipIf(!openaiCodexToken)(
+	const codexModel = pickLiveModelForApi(
+		"openai-codex",
+		"openai-codex-responses",
+		(m) => m.reasoning && m.input.includes("image"),
+	);
+	describe("OpenAI Codex Responses Provider", () => {
+		it.skipIf(!openaiCodexToken || !codexModel)(
 			"should send tool result images in function_call_output",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await verifyToolResultImagesStayInFunctionCallOutput(model, {
+				await verifyToolResultImagesStayInFunctionCallOutput(codexModel!, {
 					apiKey: openaiCodexToken,
 					reasoningEffort: "low",
 				});

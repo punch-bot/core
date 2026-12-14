@@ -25,10 +25,11 @@
 import { writeFileSync } from "fs";
 import { Type } from "typebox";
 import { beforeAll, describe, expect, it } from "vitest";
-import { completeSimple, getEnvApiKey, getModel } from "../src/compat.ts";
-import type { Api, AssistantMessage, Message, Model, Tool, ToolResultMessage } from "../src/types.ts";
+import { completeSimple, getEnvApiKey } from "../src/compat.ts";
+import type { Api, AssistantMessage, KnownProvider, Message, Model, Tool, ToolResultMessage } from "../src/types.ts";
 import { hasAzureOpenAICredentials } from "./azure-utils.ts";
 import { hasCloudflareAiGatewayCredentials, hasCloudflareWorkersAICredentials } from "./cloudflare-utils.ts";
+import { type LiveModelCriteria, pickLiveModel } from "./live-test-models.ts";
 import { resolveApiKey } from "./oauth.ts";
 
 // Simple tool for testing
@@ -44,129 +45,72 @@ const testTool: Tool<typeof testToolSchema> = {
 
 // Provider/model pairs to test
 interface ProviderModelPair {
-	provider: string;
-	model: string;
+	provider: KnownProvider;
+	criteria?: LiveModelCriteria;
 	label: string;
 	apiOverride?: Api;
 	upstreamApiKeyEnv?: string;
 }
 
 const PROVIDER_MODEL_PAIRS: ProviderModelPair[] = [
-	// Anthropic
-	{ provider: "anthropic", model: "claude-sonnet-4-5", label: "anthropic-claude-sonnet-4-5" },
-	// Google
-	{ provider: "google", model: "gemini-3-flash-preview", label: "google-gemini-3-flash-preview" },
-	// OpenAI
+	{ provider: "anthropic", criteria: { api: "anthropic-messages" }, label: "anthropic" },
+	{ provider: "google", label: "google" },
 	{
 		provider: "openai",
-		model: "gpt-4o-mini",
-		label: "openai-completions-gpt-4o-mini",
+		criteria: { api: "openai-responses", reasoning: false },
+		label: "openai-completions",
 		apiOverride: "openai-completions",
 	},
-	{ provider: "openai", model: "gpt-5-mini", label: "openai-responses-gpt-5-mini" },
-	{ provider: "azure", model: "gpt-4o-mini", label: "azure-gpt-4o-mini" },
-	// OpenAI Codex
-	{ provider: "openai-codex", model: "gpt-6.1-sol", label: "openai-codex-gpt-6.1-sol" },
-	// GitHub Copilot
-	{ provider: "github-copilot", model: "claude-sonnet-4.6", label: "copilot-claude-sonnet-4.6" },
-	{ provider: "github-copilot", model: "gpt-5.3-codex", label: "copilot-gpt-5.3-codex" },
-	{ provider: "github-copilot", model: "gemini-3.8-flash", label: "copilot-gemini-3.8-flash" },
-	{ provider: "github-copilot", model: "kimi-k3", label: "copilot-kimi-k3" },
-	// Amazon Bedrock
-	{
-		provider: "amazon-bedrock",
-		model: "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
-		label: "bedrock-claude-sonnet-4-5",
-	},
-	// xAI
-	{ provider: "xai", model: "grok-4.3", label: "xai-grok-4.3" },
-	// Cerebras
-	{ provider: "cerebras", model: "qwen-3.8-27b", label: "cerebras-qwen-3.8-27b" },
-	// Cloudflare Workers AI
-	{ provider: "cloudflare-workers-ai", model: "@cf/zai-org/glm-5.3", label: "cloudflare-glm-5.3" },
-	// Cloudflare AI Gateway
+	{ provider: "openai", criteria: { api: "openai-responses", reasoning: true }, label: "openai-responses" },
+	{ provider: "azure", label: "azure" },
+	{ provider: "openai-codex", label: "openai-codex" },
+	{ provider: "github-copilot", criteria: { api: "anthropic-messages" }, label: "copilot-anthropic" },
+	{ provider: "github-copilot", criteria: { api: "openai-responses" }, label: "copilot-openai" },
+	{ provider: "github-copilot", criteria: { api: "openai-completions" }, label: "copilot-completions" },
+	{ provider: "amazon-bedrock", criteria: { idPrefix: "anthropic.claude" }, label: "bedrock-claude" },
+	{ provider: "xai", label: "xai" },
+	{ provider: "cerebras", label: "cerebras" },
+	{ provider: "cloudflare-workers-ai", label: "cloudflare-workers-ai" },
 	{
 		provider: "cloudflare-ai-gateway",
-		model: "workers-ai/@cf/zai-org/glm-5.3",
-		label: "cloudflare-gateway-glm-5.3",
+		criteria: { idPrefix: "workers-ai/" },
+		label: "cloudflare-gateway-workers-ai",
 	},
 	{
 		provider: "cloudflare-ai-gateway",
-		model: "claude-sonnet-4-5",
-		label: "cloudflare-gateway-claude-sonnet-4-5",
+		criteria: { api: "anthropic-messages" },
+		label: "cloudflare-gateway-anthropic",
 		upstreamApiKeyEnv: "ANTHROPIC_API_KEY",
 	},
 	{
 		provider: "cloudflare-ai-gateway",
-		model: "gpt-5.1",
-		label: "cloudflare-gateway-gpt-5.1",
+		criteria: { api: "openai-responses" },
+		label: "cloudflare-gateway-openai",
 		upstreamApiKeyEnv: "OPENAI_API_KEY",
 	},
-	// Groq
-	{ provider: "groq", model: "openai/gpt-oss-120b", label: "groq-gpt-oss-120b" },
-	// Hugging Face
-	{ provider: "huggingface", model: "moonshotai/Kimi-K2.5", label: "huggingface-kimi-k2.5" },
-	// Together AI
-	{ provider: "together", model: "moonshotai/Kimi-K3", label: "together-kimi-k3" },
-	// Baseten
-	{ provider: "baseten", model: "zai-org/GLM-5.2", label: "baseten-glm-5.2" },
-	// Kimi For Coding
-	{ provider: "kimi-coding", model: "kimi-for-coding", label: "kimi-for-coding" },
-	// Meta
-	{ provider: "meta", model: "muse-spark-1.3", label: "meta-muse-spark-1.3" },
-	// Mistral
-	{ provider: "mistral", model: "mistral-medium-latest", label: "mistral-medium" },
-	// MiniMax
-	{ provider: "minimax", model: "MiniMax-M2.7", label: "minimax-m2.7" },
-	{ provider: "minimax-cn", model: "MiniMax-M2.7", label: "minimax-m2.7" },
-	// OpenCode Zen
-	{ provider: "opencode", model: "big-pickle", label: "zen-big-pickle" },
-	{ provider: "opencode", model: "claude-sonnet-4-5", label: "zen-claude-sonnet-4-5" },
-	{ provider: "opencode", model: "gemini-3-flash", label: "zen-gemini-3-flash" },
-	{ provider: "opencode", model: "glm-5.3-flash-free", label: "zen-glm-5.3-flash-free" },
-	{ provider: "opencode", model: "gpt-5.2-codex", label: "zen-gpt-5.2-codex" },
-	{ provider: "opencode", model: "qwen3.8-flash", label: "zen-qwen3.8-flash" },
-	// OpenCode Go
-	{ provider: "opencode-go", model: "kimi-k3", label: "go-kimi-k3" },
-	{ provider: "opencode-go", model: "minimax-m3", label: "go-minimax-m3" },
-	// Xiaomi MiMo
-	{ provider: "xiaomi", model: "mimo-v2.6-pro", label: "xiaomi-mimo-v2.6-pro" },
-	{ provider: "xiaomi-token-plan-cn", model: "mimo-v2.6-pro", label: "xiaomi-token-plan-cn-mimo-v2.6-pro" },
-	{ provider: "xiaomi-token-plan-ams", model: "mimo-v2.6-pro", label: "xiaomi-token-plan-ams-mimo-v2.6-pro" },
-	{ provider: "xiaomi-token-plan-sgp", model: "mimo-v2.6-pro", label: "xiaomi-token-plan-sgp-mimo-v2.6-pro" },
-	// Qwen Token Plan
-	{ provider: "qwen-token-plan", model: "qwen3.7-max", label: "qwen-token-plan-qwen3.7-max" },
-	{ provider: "qwen-token-plan-cn", model: "qwen3.7-max", label: "qwen-token-plan-cn-qwen3.7-max" },
-	{
-		provider: "qwen-token-plan-individual",
-		model: "qwen3.8-max",
-		label: "qwen-token-plan-individual-qwen3.8-max",
-	},
-	{
-		provider: "qwen-token-plan-individual",
-		model: "deepseek-v4-flash-0731",
-		label: "qwen-token-plan-individual-deepseek-v4-flash-0731",
-	},
-	{
-		provider: "qwen-token-plan-individual",
-		model: "glm-5.2",
-		label: "qwen-token-plan-individual-glm-5.2",
-	},
-	{
-		provider: "qwen-token-plan-individual-cn",
-		model: "qwen3.8-max",
-		label: "qwen-token-plan-individual-cn-qwen3.8-max",
-	},
-	{
-		provider: "qwen-token-plan-individual-cn",
-		model: "deepseek-v4-flash-0731",
-		label: "qwen-token-plan-individual-cn-deepseek-v4-flash-0731",
-	},
-	{
-		provider: "qwen-token-plan-individual-cn",
-		model: "glm-5.2",
-		label: "qwen-token-plan-individual-cn-glm-5.2",
-	},
+	{ provider: "groq", label: "groq" },
+	{ provider: "huggingface", label: "huggingface" },
+	{ provider: "together", label: "together" },
+	{ provider: "baseten", label: "baseten" },
+	{ provider: "kimi-coding", label: "kimi-coding" },
+	{ provider: "meta", label: "meta" },
+	{ provider: "mistral", label: "mistral" },
+	{ provider: "minimax", label: "minimax" },
+	{ provider: "minimax-cn", label: "minimax-cn" },
+	{ provider: "opencode", criteria: { api: "openai-completions" }, label: "zen-completions" },
+	{ provider: "opencode", criteria: { api: "anthropic-messages" }, label: "zen-anthropic" },
+	{ provider: "opencode", criteria: { api: "google-generative-ai" }, label: "zen-google" },
+	{ provider: "opencode", criteria: { api: "openai-responses" }, label: "zen-responses" },
+	{ provider: "opencode-go", criteria: { api: "openai-completions" }, label: "go-completions" },
+	{ provider: "opencode-go", criteria: { api: "anthropic-messages" }, label: "go-anthropic" },
+	{ provider: "xiaomi", label: "xiaomi" },
+	{ provider: "xiaomi-token-plan-cn", label: "xiaomi-token-plan-cn" },
+	{ provider: "xiaomi-token-plan-ams", label: "xiaomi-token-plan-ams" },
+	{ provider: "xiaomi-token-plan-sgp", label: "xiaomi-token-plan-sgp" },
+	{ provider: "qwen-token-plan", label: "qwen-token-plan" },
+	{ provider: "qwen-token-plan-cn", label: "qwen-token-plan-cn" },
+	{ provider: "qwen-token-plan-individual", label: "qwen-token-plan-individual" },
+	{ provider: "qwen-token-plan-individual-cn", label: "qwen-token-plan-individual-cn" },
 ];
 
 // Cached context structure
@@ -237,10 +181,10 @@ function dumpFailurePayload(params: { label: string; error: string; payload?: un
 async function generateContext(
 	pair: ProviderModelPair,
 	apiKey: string,
-): Promise<{ messages: Message[]; api: Api } | null> {
-	const baseModel = (getModel as (p: string, m: string) => Model<Api> | undefined)(pair.provider, pair.model);
+): Promise<{ messages: Message[]; api: Api; modelId: string } | null> {
+	const baseModel = pickLiveModel(pair.provider, pair.criteria);
 	if (!baseModel) {
-		console.log(`  Model not found: ${pair.provider}/${pair.model}`);
+		console.log(`  No hydrated catalog model found for ${pair.label} (${pair.provider})`);
 		return null;
 	}
 
@@ -302,6 +246,7 @@ async function generateContext(
 		return {
 			messages: [userMessage, assistantResponse],
 			api: model.api,
+			modelId: model.id,
 		};
 	}
 
@@ -361,6 +306,7 @@ async function generateContext(
 	return {
 		messages: [userMessage, assistantResponse, toolResult, finalResponse],
 		api: model.api,
+		modelId: model.id,
 	};
 }
 
@@ -392,7 +338,7 @@ describe.skipIf(!hasAnyApiKey())("Cross-Provider Handoff", () => {
 			contexts[pair.label] = {
 				label: pair.label,
 				provider: pair.provider,
-				model: pair.model,
+				model: result.modelId,
 				api: result.api,
 				messages: result.messages,
 				generatedAt: new Date().toISOString(),
@@ -451,12 +397,9 @@ describe.skipIf(!hasAnyApiKey())("Cross-Provider Handoff", () => {
 					},
 				];
 
-				const baseModel = (getModel as (p: string, m: string) => Model<Api> | undefined)(
-					targetPair.provider,
-					targetPair.model,
-				);
+				const baseModel = pickLiveModel(targetPair.provider, targetPair.criteria);
 				if (!baseModel) {
-					console.log(`[Target: ${targetPair.label}] Model not found`);
+					console.log(`[Target: ${targetPair.label}] No hydrated catalog model found`);
 					continue;
 				}
 

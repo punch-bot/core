@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getModel, streamSimple } from "../src/compat.ts";
+import { streamSimple } from "../src/compat.ts";
 import type { Context, Model } from "../src/types.ts";
+import { fixtureModel, openaiCompletionsFixture } from "./test-models.ts";
 
 // Empty tools arrays must NOT be serialized as `tools: []` — some OpenAI-compatible
 // backends (e.g. DashScope / Aliyun Qwen via compatible-mode) reject the request with
@@ -61,7 +62,7 @@ describe("openai-completions empty tools handling", () => {
 	});
 
 	it("omits tools field when context.tools is an empty array", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+		const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 		const model = { ...baseModel, api: "openai-completions" } as const;
 
 		await streamSimple(
@@ -78,7 +79,7 @@ describe("openai-completions empty tools handling", () => {
 	});
 
 	it("omits tools field when context.tools is undefined", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+		const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 		const model = { ...baseModel, api: "openai-completions" } as const;
 
 		await streamSimple(
@@ -94,7 +95,7 @@ describe("openai-completions empty tools handling", () => {
 	});
 
 	it("sends default maxTokens", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+		const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 		const model = { ...baseModel, api: "openai-completions" } as const;
 
 		await streamSimple(
@@ -111,7 +112,7 @@ describe("openai-completions empty tools handling", () => {
 	});
 
 	it("sends explicit maxTokens", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+		const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 		const model = { ...baseModel, api: "openai-completions" } as const;
 
 		await streamSimple(
@@ -128,7 +129,7 @@ describe("openai-completions empty tools handling", () => {
 	});
 
 	it("clamps default maxTokens to remaining context", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+		const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 		const model = { ...baseModel, api: "openai-completions", contextWindow: 10000, maxTokens: 8000 } as const;
 
 		await streamSimple(
@@ -145,7 +146,7 @@ describe("openai-completions empty tools handling", () => {
 	});
 
 	it("clamps explicit maxTokens to remaining context", async () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+		const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 		const model = { ...baseModel, api: "openai-completions", contextWindow: 10000, maxTokens: 8000 } as const;
 
 		await streamSimple(
@@ -165,7 +166,11 @@ describe("openai-completions empty tools handling", () => {
 		process.env.CLOUDFLARE_API_KEY = "cf-token";
 		process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
 		process.env.CLOUDFLARE_GATEWAY_ID = "gateway-id";
-		const model = getModel("cloudflare-ai-gateway", "workers-ai/@cf/zai-org/glm-5.3")!;
+		const model = fixtureModel<"openai-completions">({
+			api: "openai-completions",
+			provider: "cloudflare-ai-gateway",
+			id: "workers-ai/test-model",
+		});
 
 		await streamSimple(
 			model,
@@ -202,7 +207,11 @@ describe("openai-completions empty tools handling", () => {
 		process.env.CLOUDFLARE_API_KEY = "cf-token";
 		process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
 		process.env.CLOUDFLARE_GATEWAY_ID = "gateway-id";
-		const model = getModel("cloudflare-ai-gateway", "workers-ai/@cf/zai-org/glm-5.3")!;
+		const model = fixtureModel<"openai-completions">({
+			api: "openai-completions",
+			provider: "cloudflare-ai-gateway",
+			id: "workers-ai/test-model",
+		});
 
 		await streamSimple(model, {
 			messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
@@ -216,7 +225,11 @@ describe("openai-completions empty tools handling", () => {
 		process.env.CLOUDFLARE_API_KEY = "cf-token";
 		process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
 		process.env.CLOUDFLARE_GATEWAY_ID = "gateway-id";
-		const model = getModel("cloudflare-ai-gateway", "gpt-5.1")!;
+		const model = fixtureModel<"openai-responses">({
+			api: "openai-responses",
+			provider: "cloudflare-ai-gateway",
+			id: "gpt-gateway-test",
+		});
 
 		await streamSimple(
 			model,
@@ -235,7 +248,12 @@ describe("openai-completions empty tools handling", () => {
 		process.env.CLOUDFLARE_API_KEY = "cf-token";
 		process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
 		process.env.CLOUDFLARE_GATEWAY_ID = "gateway-id";
-		const workersModel = getModel("cloudflare-ai-gateway", "workers-ai/@cf/zai-org/glm-5.3")!;
+		const workersModel = fixtureModel<"openai-completions">({
+			api: "openai-completions",
+			provider: "cloudflare-ai-gateway",
+			id: "workers-ai/test-model",
+			compat: { sendSessionAffinityHeaders: true },
+		});
 
 		await streamSimple(
 			workersModel,
@@ -286,7 +304,7 @@ describe("openai-completions empty tools handling", () => {
 
 		// Regression for https://github.com/earendil-works/pi/issues/11843
 		it("omits tools by default", async () => {
-			const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+			const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 			const model = { ...baseModel, api: "openai-completions" } as const;
 
 			await streamSimple(model, toolHistoryContext, { apiKey: "test" }).result();
@@ -296,7 +314,7 @@ describe("openai-completions empty tools handling", () => {
 		});
 
 		it("sends tools: [] when compat.requiresToolsWithToolHistory is set", async () => {
-			const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+			const { compat: _compat, ...baseModel } = openaiCompletionsFixture();
 			const model: Model<"openai-completions"> = {
 				...baseModel,
 				api: "openai-completions",

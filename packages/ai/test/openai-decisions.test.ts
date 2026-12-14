@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import openaiProviderDef from "../catalog/providers/openai.ts";
 import { classify } from "../src/api/openai-decisions.ts";
-import { getBuiltinClassifierModel } from "../src/providers/all.ts";
 import type { ClassifierContext, ClassifierModel, ImageContent } from "../src/types.ts";
+import { buildSyntheticCatalog } from "./test-models.ts";
 
 const model: ClassifierModel<"openai-decisions"> = {
 	type: "classifier",
@@ -140,7 +141,7 @@ describe("OpenAI Decisions", () => {
 	});
 
 	it("reports cached and cache-write input tokens separately at the catalog price", async () => {
-		const luna = getBuiltinClassifierModel("openai", "gpt-6-luna");
+		const luna = buildSyntheticCatalog([openaiProviderDef], {}).openai.classifier[0];
 		if (!luna) throw new Error("missing OpenAI Decisions model");
 		const result = await classify(luna, context, {
 			apiKey: "secret",

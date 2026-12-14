@@ -1,3 +1,4 @@
+import { bedrockFixture } from "./test-models.ts";
 // Per-tier provider regression for issues/provider-error-body-passthrough.
 //
 // Routes a 403-with-body error through the real provider catch path for one
@@ -88,7 +89,7 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
 	};
 });
 
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 
 const context = normalizeContext({
 	systemPrompt: "",
@@ -178,7 +179,7 @@ describe("provider error body passthrough (per-tier regression)", () => {
 			$response: { statusCode: 403, body: '{"message":"blocked by gateway WAF"}' },
 		});
 
-		const model = getModel("amazon-bedrock", "us.anthropic.claude-opus-4-8");
+		const model = bedrockFixture();
 		const output = await drainResult(
 			streamSimpleBedrock(model, normalizeContext({ messages: context.messages }), {}),
 		);
@@ -204,7 +205,7 @@ describe("provider error body passthrough (per-tier regression)", () => {
 			},
 		);
 
-		const model = getModel("amazon-bedrock", "global.anthropic.claude-opus-5");
+		const model = bedrockFixture({ id: "global.anthropic.claude-test" });
 		const output = await drainResult(
 			streamSimpleBedrock(model, normalizeContext({ messages: context.messages }), {}),
 		);

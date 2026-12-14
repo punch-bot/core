@@ -1,7 +1,67 @@
 import { describe, expect, it } from "vitest";
+import anthropicProviderDef from "../catalog/providers/anthropic.ts";
+import openrouterProviderDef from "../catalog/providers/openrouter.ts";
 import { type AnthropicOptions, stream } from "../src/api/anthropic-messages.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
 import type { AssistantMessage, Context, Model } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
+import { anthropicFixture, buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
+
+const midConvoCatalog = buildSyntheticCatalog(
+	[anthropicProviderDef, openrouterProviderDef],
+	{
+		anthropic: {
+			models: {
+				"claude-opus-4-8": syntheticSourceModel("claude-opus-4-8", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: true } },
+				}),
+				"claude-opus-5": syntheticSourceModel("claude-opus-5", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: true } },
+				}),
+				"claude-haiku-5-5": syntheticSourceModel("claude-haiku-5-5", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: true } },
+				}),
+				"claude-opus-5-5": syntheticSourceModel("claude-opus-5-5", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: false } },
+				}),
+				"claude-sonnet-5-5": syntheticSourceModel("claude-sonnet-5-5", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: false } },
+				}),
+				"claude-fable-5-1": syntheticSourceModel("claude-fable-5-1", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: false } },
+				}),
+			},
+		},
+	},
+	{
+		openRouter: {
+			chat: [
+				anthropicFixture({
+					id: "anthropic/claude-fable-5.1",
+					provider: "openrouter",
+					baseUrl: "https://openrouter.ai/api",
+				}),
+				anthropicFixture({
+					id: "anthropic/claude-fable-5.2",
+					provider: "openrouter",
+					baseUrl: "https://openrouter.ai/api",
+				}),
+				anthropicFixture({
+					id: "anthropic/claude-opus-5",
+					provider: "openrouter",
+					baseUrl: "https://openrouter.ai/api",
+				}),
+			],
+			images: [],
+			classifiers: [],
+		},
+	},
+);
+
+function getCatalogModel(provider: "anthropic" | "openrouter", id: string): Model<"anthropic-messages"> {
+	const model = midConvoCatalog[provider].chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic model ${provider}/${id}`);
+	return model as Model<"anthropic-messages">;
+}
 
 interface WireMessage {
 	role: string;
@@ -229,9 +289,9 @@ describe("Anthropic mid-conversation effort", () => {
 	});
 
 	it("generates exact model and transport gates", () => {
-		const direct = getModel("anthropic", "claude-fable-5-1");
-		const openRouter = getModel("openrouter", "anthropic/claude-fable-5.1");
-		const unsupported = getModel("anthropic", "claude-opus-4-8");
+		const direct = getCatalogModel("anthropic", "claude-fable-5-1");
+		const openRouter = getCatalogModel("openrouter", "anthropic/claude-fable-5.1");
+		const unsupported = getCatalogModel("anthropic", "claude-opus-4-8");
 		expect(direct.compat?.supportsMidConvoEffort).toBe(true);
 		expect(direct.thinkingLevelMap?.off).toBeNull();
 		expect(openRouter.api).toBe("anthropic-messages");
@@ -239,28 +299,28 @@ describe("Anthropic mid-conversation effort", () => {
 		expect(openRouter.compat?.supportsMidConvoEffort).toBe(true);
 		expect(unsupported.compat?.supportsMidConvoEffort).toBeUndefined();
 		// OpenRouter rejects configuration_update on Opus 5 but accepts it on Fable 5.1.
-		expect(getModel("openrouter", "anthropic/claude-opus-5").compat?.supportsMidConvoEffort).toBeUndefined();
-		expect(getModel("anthropic", "claude-opus-5").compat?.allowedFallbackModels).toBeUndefined();
+		expect(getCatalogModel("openrouter", "anthropic/claude-opus-5").compat?.supportsMidConvoEffort).toBeUndefined();
+		expect(getCatalogModel("anthropic", "claude-opus-5").compat?.allowedFallbackModels).toBeUndefined();
 	});
 
 	it("supports off only on managed models that accept disabled thinking", () => {
 		for (const id of ["claude-opus-5", "claude-haiku-5-5"] as const) {
-			const model = getModel("anthropic", id);
+			const model = getCatalogModel("anthropic", id);
 			expect(model.compat?.supportsMidConvoEffort).toBe(true);
 			expect(model.thinkingLevelMap?.off).not.toBeNull();
 		}
 		for (const id of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"] as const) {
-			expect(getModel("anthropic", id).thinkingLevelMap?.off).toBeNull();
+			expect(getCatalogModel("anthropic", id).thinkingLevelMap?.off).toBeNull();
 		}
 	});
 
 	it("gates Fable 5.2 like Fable 5.1 and keeps only fallbacks that accept per-message effort", () => {
-		const direct = getModel("anthropic", "claude-fable-5-2");
+		const direct = getCatalogModel("anthropic", "claude-fable-5-2");
 		expect(direct.compat?.supportsMidConvoEffort).toBe(true);
 		expect(direct.compat?.supportsMidConvoSystemMessages).toBe(true);
 		expect(direct.thinkingLevelMap).toMatchObject({ xhigh: "xhigh", max: "max" });
 		// Opus 4.8 cannot take per-message effort, so it is dropped from Fable 5.2's fallbacks.
 		expect(direct.compat?.allowedFallbackModels?.map((fallback) => fallback.model)).toEqual(["claude-opus-5"]);
-		expect(getModel("openrouter", "anthropic/claude-fable-5.2").compat?.supportsMidConvoEffort).toBe(true);
+		expect(getCatalogModel("openrouter", "anthropic/claude-fable-5.2").compat?.supportsMidConvoEffort).toBe(true);
 	});
 });

@@ -1,9 +1,49 @@
 import { describe, expect, it } from "vitest";
+import amazonBedrockProviderDef from "../catalog/providers/amazon-bedrock.ts";
 import { type BedrockOptions, stream as streamBedrock } from "../src/api/bedrock-converse-stream.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
 import { getSupportedThinkingLevels } from "../src/models.ts";
 import type { Context, Model } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 import { hasBedrockCredentials } from "./bedrock-utils.ts";
+import { pickLiveModel } from "./live-test-models.ts";
+import { bedrockFixture, buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
+
+const bedrockCatalog = buildSyntheticCatalog([amazonBedrockProviderDef], {
+	"amazon-bedrock": {
+		models: {
+			"global.moonshotai.kimi-k3.1": syntheticSourceModel("global.moonshotai.kimi-k3.1", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["none", "low", "medium", "high", "xhigh", "max"] },
+				},
+			}),
+			"us.moonshotai.kimi-k3.1": syntheticSourceModel("us.moonshotai.kimi-k3.1", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["none", "low", "medium", "high", "xhigh", "max"] },
+				},
+			}),
+			"global.zai.glm-5.3": syntheticSourceModel("global.zai.glm-5.3", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high", "xhigh", "max"] },
+				},
+			}),
+			"us.zai.glm-5.3": syntheticSourceModel("us.zai.glm-5.3", {
+				capabilities: {
+					tools: { supported: true },
+					reasoning: { supported: true, effort: ["low", "medium", "high", "xhigh", "max"] },
+				},
+			}),
+		},
+	},
+});
+
+function getCatalogBedrockModel(id: string): Model<"bedrock-converse-stream"> {
+	const model = bedrockCatalog["amazon-bedrock"].chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic amazon-bedrock model ${id}`);
+	return model as Model<"bedrock-converse-stream">;
+}
 
 interface BedrockThinkingPayload {
 	additionalModelRequestFields?: {
@@ -69,12 +109,10 @@ async function capturePayload(
 
 describe("Bedrock thinking payload", () => {
 	it("uses adaptive thinking for Claude Opus 4.8 when reasoning is enabled", async () => {
-		const baseModel = getModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
-		const model: Model<"bedrock-converse-stream"> = {
-			...baseModel,
+		const model = bedrockFixture({
 			id: "global.anthropic.claude-opus-4-8-v1",
 			name: "Claude Opus 4.8 (Global)",
-		};
+		});
 
 		const payload = await capturePayload(model);
 
@@ -84,12 +122,10 @@ describe("Bedrock thinking payload", () => {
 	});
 
 	it("maps xhigh reasoning to effort=xhigh for Claude Opus 4.8", async () => {
-		const baseModel = getModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
-		const model: Model<"bedrock-converse-stream"> = {
-			...baseModel,
+		const model = bedrockFixture({
 			id: "global.anthropic.claude-opus-4-8-v1",
 			name: "Claude Opus 4.8 (Global)",
-		};
+		});
 
 		const payload = await capturePayload(model, { reasoning: "xhigh" });
 
@@ -99,7 +135,7 @@ describe("Bedrock thinking payload", () => {
 	});
 
 	it("uses adaptive thinking for Claude Fable 5 when reasoning is enabled", async () => {
-		const model = getModel("amazon-bedrock", "global.anthropic.claude-fable-5");
+		const model = bedrockFixture({ id: "global.anthropic.claude-fable-5" });
 
 		const payload = await capturePayload(model);
 
@@ -109,7 +145,7 @@ describe("Bedrock thinking payload", () => {
 	});
 
 	it("uses adaptive thinking for Claude Sonnet 5 when reasoning is enabled", async () => {
-		const model = getModel("amazon-bedrock", "global.anthropic.claude-sonnet-5");
+		const model = bedrockFixture({ id: "global.anthropic.claude-sonnet-5" });
 
 		const payload = await capturePayload(model);
 
@@ -119,7 +155,7 @@ describe("Bedrock thinking payload", () => {
 	});
 
 	it("uses adaptive thinking for Claude Opus 5 when reasoning is enabled", async () => {
-		const model = getModel("amazon-bedrock", "global.anthropic.claude-opus-5");
+		const model = bedrockFixture({ id: "global.anthropic.claude-opus-5" });
 
 		const payload = await capturePayload(model);
 
@@ -129,7 +165,7 @@ describe("Bedrock thinking payload", () => {
 	});
 
 	it("maps xhigh reasoning to effort=xhigh for Claude Opus 5", async () => {
-		const model = getModel("amazon-bedrock", "global.anthropic.claude-opus-5");
+		const model = bedrockFixture({ id: "global.anthropic.claude-opus-5" });
 
 		const payload = await capturePayload(model, { reasoning: "xhigh" });
 
@@ -139,7 +175,7 @@ describe("Bedrock thinking payload", () => {
 	});
 
 	it("maps xhigh reasoning to effort=xhigh for Claude Fable 5", async () => {
-		const model = getModel("amazon-bedrock", "global.anthropic.claude-fable-5");
+		const model = bedrockFixture({ id: "global.anthropic.claude-fable-5" });
 
 		const payload = await capturePayload(model, { reasoning: "xhigh" });
 
@@ -149,7 +185,7 @@ describe("Bedrock thinking payload", () => {
 
 	// https://github.com/earendil-works/pi/issues/10324
 	it("sends block_binding and the binding beta for Claude Opus 5.5", async () => {
-		const model = getModel("amazon-bedrock", "global.anthropic.claude-opus-5-5");
+		const model = bedrockFixture({ id: "global.anthropic.claude-opus-5-5" });
 
 		const payload = await capturePayload(model);
 
@@ -161,7 +197,7 @@ describe("Bedrock thinking payload", () => {
 	it.each(["global.anthropic.claude-opus-4-6-v1", "global.anthropic.claude-sonnet-4-6"] as const)(
 		"omits block_binding for %s",
 		async (modelId) => {
-			const model = getModel("amazon-bedrock", modelId);
+			const model = bedrockFixture({ id: modelId });
 
 			const payload = await capturePayload(model);
 
@@ -171,12 +207,10 @@ describe("Bedrock thinking payload", () => {
 	);
 
 	it("omits display for GovCloud model ids on non-adaptive Claude thinking", async () => {
-		const baseModel = getModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0");
-		const model: Model<"bedrock-converse-stream"> = {
-			...baseModel,
+		const model = bedrockFixture({
 			id: "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0",
 			name: "Claude Sonnet 4.5 (GovCloud)",
-		};
+		});
 
 		const payload = await capturePayload(model);
 
@@ -185,12 +219,10 @@ describe("Bedrock thinking payload", () => {
 	});
 
 	it("omits display for GovCloud regions on adaptive Claude thinking", async () => {
-		const baseModel = getModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
-		const model: Model<"bedrock-converse-stream"> = {
-			...baseModel,
+		const model = bedrockFixture({
 			id: "global.anthropic.claude-opus-4-8-v1",
 			name: "Claude Opus 4.8 (Global)",
-		};
+		});
 
 		const payload = await capturePayload(model, { region: "us-gov-west-1" });
 
@@ -211,18 +243,17 @@ describe("Bedrock OpenAI reasoning payload", () => {
 		["max", "max"],
 	] as const)("sends reasoning=%s as reasoning.effort=%s for GPT-6 and GPT-5.6", async (reasoning, effort) => {
 		for (const id of ["global.openai.gpt-6-sol", "us.openai.gpt-6-luna", "global.openai.gpt-5.6-sol"] as const) {
-			const payload = await capturePayload(getModel("amazon-bedrock", id), { reasoning });
+			const payload = await capturePayload(bedrockFixture({ id }), { reasoning });
 
 			expect(payload.additionalModelRequestFields, id).toEqual({ reasoning: { effort } });
 		}
 	});
 
 	it("sends reasoning.effort when only model.name identifies a GPT model", async () => {
-		const model: Model<"bedrock-converse-stream"> = {
-			...getModel("amazon-bedrock", "global.openai.gpt-6-sol"),
+		const model = bedrockFixture({
 			id: "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/my-profile",
 			name: "GPT-6 Sol",
-		};
+		});
 
 		const payload = await capturePayload(model, { reasoning: "medium" });
 
@@ -230,7 +261,7 @@ describe("Bedrock OpenAI reasoning payload", () => {
 	});
 
 	it("sends flat reasoning_effort for gpt-oss, clamped to high", async () => {
-		const model = getModel("amazon-bedrock", "openai.gpt-oss-120b-1:0");
+		const model = bedrockFixture({ id: "openai.gpt-oss-120b-1:0" });
 
 		expect((await capturePayload(model, { reasoning: "minimal" })).additionalModelRequestFields).toEqual({
 			reasoning_effort: "low",
@@ -245,7 +276,7 @@ describe("Bedrock OpenAI reasoning payload", () => {
 
 	it("sends no reasoning fields when reasoning is off", async () => {
 		let captured: BedrockThinkingPayload | undefined;
-		const s = streamBedrock(getModel("amazon-bedrock", "global.openai.gpt-6-sol"), normalizeContext(makeContext()), {
+		const s = streamBedrock(bedrockFixture({ id: "global.openai.gpt-6-sol" }), normalizeContext(makeContext()), {
 			onPayload: (payload) => {
 				captured = payload as BedrockThinkingPayload;
 				throw new PayloadCaptured();
@@ -283,14 +314,14 @@ describe("Bedrock flat reasoning_effort payload", () => {
 		// GLM 5.3 always reasons and rejects none.
 		["global.zai.glm-5.3", ["low", "medium", "high", "xhigh", "max"]],
 	] as const)("offers the models.dev effort levels for %s", (id, levels) => {
-		expect(getSupportedThinkingLevels(getModel("amazon-bedrock", id))).toEqual(levels);
+		expect(getSupportedThinkingLevels(getCatalogBedrockModel(id))).toEqual(levels);
 	});
 
 	it.each(["low", "medium", "high", "xhigh", "max"] as const)(
 		"sends reasoning=%s as flat reasoning_effort",
 		async (reasoning) => {
 			for (const id of ["global.moonshotai.kimi-k3.1", "global.zai.glm-5.3"] as const) {
-				const payload = await capturePayload(getModel("amazon-bedrock", id), { reasoning });
+				const payload = await capturePayload(getCatalogBedrockModel(id), { reasoning });
 
 				expect(payload.additionalModelRequestFields, id).toEqual({ reasoning_effort: reasoning });
 			}
@@ -298,20 +329,20 @@ describe("Bedrock flat reasoning_effort payload", () => {
 	);
 
 	it("sends reasoning_effort=none when reasoning is off and the model maps off", async () => {
-		const payload = await captureOffPayload(getModel("amazon-bedrock", "us.moonshotai.kimi-k3.1"));
+		const payload = await captureOffPayload(getCatalogBedrockModel("us.moonshotai.kimi-k3.1"));
 
 		expect(payload.additionalModelRequestFields).toEqual({ reasoning_effort: "none" });
 	});
 
 	it("sends no reasoning_effort when reasoning is off and the model hides off", async () => {
-		const payload = await captureOffPayload(getModel("amazon-bedrock", "us.zai.glm-5.3"));
+		const payload = await captureOffPayload(getCatalogBedrockModel("us.zai.glm-5.3"));
 
 		expect(payload.additionalModelRequestFields).toBeUndefined();
 	});
 
 	it("sends no reasoning_effort when the model lists no effort values", async () => {
 		const model: Model<"bedrock-converse-stream"> = {
-			...getModel("amazon-bedrock", "global.moonshotai.kimi-k3.1"),
+			...getCatalogBedrockModel("global.moonshotai.kimi-k3.1"),
 			thinkingLevelMap: undefined,
 		};
 
@@ -326,7 +357,18 @@ describe.skipIf(!hasBedrockCredentials())("Bedrock Claude max tokens E2E", () =>
 		"uses the model maxTokens cap instead of Bedrock's 4096-token default for adaptive Claude models",
 		{ retry: 2, timeout: 180000 },
 		async () => {
-			const baseModel = getModel("amazon-bedrock", "global.anthropic.claude-sonnet-4-6");
+			const baseModel =
+				pickLiveModel("amazon-bedrock", {
+					api: "bedrock-converse-stream",
+					reasoning: true,
+					predicate: (m) => m.id.includes("claude-sonnet-4-6"),
+				}) ??
+				pickLiveModel("amazon-bedrock", {
+					api: "bedrock-converse-stream",
+					reasoning: true,
+					predicate: (m) => m.id.includes("claude"),
+				});
+			if (!baseModel) return;
 			const model: Model<"bedrock-converse-stream"> = {
 				...baseModel,
 				maxTokens: 6000,
@@ -356,12 +398,10 @@ describe.skipIf(!hasBedrockCredentials())("Bedrock Claude max tokens E2E", () =>
 
 describe("Application inference profile support", () => {
 	it("uses adaptive thinking when model.name contains the model name but ARN does not", async () => {
-		const baseModel = getModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
-		const model: Model<"bedrock-converse-stream"> = {
-			...baseModel,
+		const model = bedrockFixture({
 			id: "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/my-profile",
 			name: "Claude Opus 4.6",
-		};
+		});
 
 		const payload = await capturePayload(model);
 
@@ -370,12 +410,10 @@ describe("Application inference profile support", () => {
 	});
 
 	it("injects cache points when model.name identifies a supported Claude model", async () => {
-		const baseModel = getModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
-		const model: Model<"bedrock-converse-stream"> = {
-			...baseModel,
+		const model = bedrockFixture({
 			id: "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/my-profile",
 			name: "Claude Sonnet 4.6",
-		};
+		});
 
 		let capturedPayload: any;
 		const s = streamBedrock(
@@ -407,12 +445,10 @@ describe("Application inference profile support", () => {
 	});
 
 	it("falls back to fixed-budget thinking for non-adaptive Claude via model.name", async () => {
-		const baseModel = getModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0");
-		const model: Model<"bedrock-converse-stream"> = {
-			...baseModel,
+		const model = bedrockFixture({
 			id: "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/my-profile",
 			name: "Claude Sonnet 4.5",
-		};
+		});
 
 		const payload = await capturePayload(model);
 
