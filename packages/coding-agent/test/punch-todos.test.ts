@@ -496,6 +496,7 @@ describe("TodoStore", () => {
 		expect(() => unopened.load("thread")).toThrow("Todo store is closed");
 
 		const opened = new TodoStore(path);
+		stores.push(opened);
 		opened.apply("thread", { action: "add", text: "task" });
 		expect(existsSync(path)).toBe(true);
 		opened.close();
