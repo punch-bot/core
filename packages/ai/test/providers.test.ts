@@ -1,4 +1,19 @@
 import { describe, expect, it } from "vitest";
+import amazonBedrockProviderDef from "../catalog/providers/amazon-bedrock.ts";
+import anthropicProviderDef from "../catalog/providers/anthropic.ts";
+import deepseekProviderDef from "../catalog/providers/deepseek.ts";
+import fireworksProviderDef from "../catalog/providers/fireworks.ts";
+import githubCopilotProviderDef from "../catalog/providers/github-copilot.ts";
+import googleProviderDef from "../catalog/providers/google.ts";
+import googleVertexProviderDef from "../catalog/providers/google-vertex.ts";
+import kimiCodingProviderDef from "../catalog/providers/kimi-coding.ts";
+import moonshotaiProviderDef from "../catalog/providers/moonshotai.ts";
+import moonshotaiCnProviderDef from "../catalog/providers/moonshotai-cn.ts";
+import openaiProviderDef from "../catalog/providers/openai.ts";
+import openaiCodexProviderDef from "../catalog/providers/openai-codex.ts";
+import opencodeProviderDef from "../catalog/providers/opencode.ts";
+import opencodeGoProviderDef from "../catalog/providers/opencode-go.ts";
+import openrouterProviderDef from "../catalog/providers/openrouter.ts";
 import { lazyApi } from "../src/api/lazy.ts";
 import { envApiKeyAuth } from "../src/auth/helpers.ts";
 import type { AuthContext, AuthEvent } from "../src/auth/types.ts";
@@ -33,6 +48,235 @@ import type {
 } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
+import {
+	anthropicFixture,
+	buildSyntheticCatalog,
+	openaiCompletionsFixture,
+	syntheticSourceModel,
+} from "./test-models.ts";
+
+const openaiResponsesApi = { responses: { base_url: "https://api.openai.com/v1" } };
+const opencodeResponsesApi = { responses: { base_url: "https://opencode.ai/zen/v1" } };
+const opencodeMessagesApi = { messages: { base_url: "https://opencode.ai/zen/v1" } };
+const opencodeChatApi = { "chat-completions": { base_url: "https://opencode.ai/zen/v1" } };
+const opencodeGoogleApi = { "generate-content": { base_url: "https://opencode.ai/zen/v1" } };
+const opencodeGoResponsesApi = { responses: { base_url: "https://opencode.ai/inference/go/v1" } };
+const opencodeGoChatApi = { "chat-completions": { base_url: "https://opencode.ai/inference/go/openai/v1" } };
+
+const providerCatalog = buildSyntheticCatalog(
+	[
+		openaiProviderDef,
+		openaiCodexProviderDef,
+		anthropicProviderDef,
+		amazonBedrockProviderDef,
+		googleProviderDef,
+		googleVertexProviderDef,
+		githubCopilotProviderDef,
+		moonshotaiProviderDef,
+		moonshotaiCnProviderDef,
+		kimiCodingProviderDef,
+		fireworksProviderDef,
+		opencodeProviderDef,
+		opencodeGoProviderDef,
+		deepseekProviderDef,
+		openrouterProviderDef,
+	],
+	{
+		openai: {
+			models: {
+				"gpt-4o": syntheticSourceModel("gpt-4o", {
+					api: openaiResponsesApi,
+					modalities: { input: ["text", "image"], output: ["text"] },
+					capabilities: { tools: { supported: true }, reasoning: { supported: false } },
+				}),
+				"gpt-4.1": syntheticSourceModel("gpt-4.1", {
+					api: openaiResponsesApi,
+					capabilities: { tools: { supported: true }, reasoning: { supported: false } },
+				}),
+				"gpt-5.2": syntheticSourceModel("gpt-5.2", { api: openaiResponsesApi }),
+				"gpt-5.4": syntheticSourceModel("gpt-5.4", { api: openaiResponsesApi }),
+				"gpt-5.5": syntheticSourceModel("gpt-5.5", { api: openaiResponsesApi }),
+				"gpt-6-astra": syntheticSourceModel("gpt-6-astra", { api: openaiResponsesApi }),
+			},
+		},
+		anthropic: {
+			models: {
+				"claude-haiku-4-5": syntheticSourceModel("claude-haiku-4-5", {
+					modalities: { input: ["text", "image"], output: ["text"] },
+					limit: { context: 200_000, output: 64_000 },
+				}),
+				"claude-sonnet-4-6": syntheticSourceModel("claude-sonnet-4-6", {
+					limit: { context: 1_000_000, output: 64_000 },
+				}),
+				"claude-opus-5": syntheticSourceModel("claude-opus-5", {
+					modalities: { input: ["text", "image"], output: ["text"] },
+					limit: { context: 1_000_000, output: 128_000 },
+				}),
+				"claude-opus-5-5": syntheticSourceModel("claude-opus-5-5", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: false } },
+					limit: { context: 1_000_000, output: 128_000 },
+				}),
+			},
+		},
+		"amazon-bedrock": {
+			models: {
+				"anthropic.claude-haiku-4-5-20251001-v1:0": syntheticSourceModel(
+					"anthropic.claude-haiku-4-5-20251001-v1:0",
+					{ modalities: { input: ["text", "image"], output: ["text"] } },
+				),
+			},
+		},
+		google: {
+			models: {
+				"gemini-2.5-flash": syntheticSourceModel("gemini-2.5-flash", {
+					modalities: { input: ["text", "image"], output: ["text"] },
+				}),
+				"gemini-2.5-pro": syntheticSourceModel("gemini-2.5-pro"),
+				"gemini-3.6-flash": syntheticSourceModel("gemini-3.6-flash", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["minimal", "low", "medium", "high"] },
+					},
+				}),
+				"gemini-3.8-flash": syntheticSourceModel("gemini-3.8-flash", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+				"gemini-3.1-pro-preview": syntheticSourceModel("gemini-3.1-pro-preview", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+				"gemma-4-31b-it": syntheticSourceModel("gemma-4-31b-it", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["minimal", "high"] },
+					},
+				}),
+			},
+		},
+		"google-vertex": {
+			models: {
+				"gemini-3.6-flash": syntheticSourceModel("gemini-3.6-flash", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["minimal", "low", "medium", "high"] },
+					},
+				}),
+				"gemini-3.8-flash": syntheticSourceModel("gemini-3.8-flash", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+				"gemini-3.1-pro-preview": syntheticSourceModel("gemini-3.1-pro-preview", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+			},
+		},
+		"github-copilot": {
+			models: {
+				"claude-opus-5.5": syntheticSourceModel("claude-opus-5.5", { canonical_id: "anthropic/claude-opus-5-5" }),
+				"claude-opus-4.8": syntheticSourceModel("claude-opus-4.8", { canonical_id: "anthropic/claude-opus-4-8" }),
+				"claude-sonnet-4.6": syntheticSourceModel("claude-sonnet-4.6"),
+				"gpt-6-sol": syntheticSourceModel("gpt-6-sol"),
+				"gpt-5.6-sol": syntheticSourceModel("gpt-5.6-sol"),
+				"gpt-6.1-terra": syntheticSourceModel("gpt-6.1-terra"),
+				"gpt-5.3-codex": syntheticSourceModel("gpt-5.3-codex"),
+				"mai-code-2-flash": syntheticSourceModel("mai-code-2-flash"),
+				"grok-4.7": syntheticSourceModel("grok-4.7"),
+			},
+		},
+		moonshotai: {
+			models: {
+				"kimi-k2.6": syntheticSourceModel("kimi-k2.6"),
+				"kimi-k2.7-code": syntheticSourceModel("kimi-k2.7-code"),
+				"kimi-k2.7-code-highspeed": syntheticSourceModel("kimi-k2.7-code-highspeed"),
+				"kimi-k3": syntheticSourceModel("kimi-k3"),
+			},
+		},
+		"moonshotai-cn": {
+			models: {
+				"kimi-k2.6": syntheticSourceModel("kimi-k2.6"),
+				"kimi-k2.7-code": syntheticSourceModel("kimi-k2.7-code"),
+				"kimi-k2.7-code-highspeed": syntheticSourceModel("kimi-k2.7-code-highspeed"),
+				"kimi-k3": syntheticSourceModel("kimi-k3"),
+			},
+		},
+		"kimi-code-plan-global": {
+			models: {
+				k3: syntheticSourceModel("k3", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "high", "max"] },
+					},
+				}),
+				"kimi-for-coding-highspeed": syntheticSourceModel("kimi-for-coding-highspeed"),
+			},
+		},
+		"fireworks-ai": {
+			models: {
+				"accounts/fireworks/models/kimi-k3": syntheticSourceModel("accounts/fireworks/models/kimi-k3"),
+				"accounts/fireworks/routers/kimi-k3-fast": syntheticSourceModel("accounts/fireworks/routers/kimi-k3-fast"),
+				"accounts/fireworks/models/deepseek-v4p1-flash": syntheticSourceModel(
+					"accounts/fireworks/models/deepseek-v4p1-flash",
+				),
+			},
+		},
+		opencode: {
+			models: {
+				"gpt-5.2": syntheticSourceModel("gpt-5.2", { api: opencodeResponsesApi }),
+				"gpt-5.4": syntheticSourceModel("gpt-5.4", { api: opencodeResponsesApi }),
+				"gpt-5.6-terra": syntheticSourceModel("gpt-5.6-terra", { api: opencodeResponsesApi }),
+				"claude-sonnet-4-6": syntheticSourceModel("claude-sonnet-4-6", { api: opencodeMessagesApi }),
+				"claude-opus-4-8": syntheticSourceModel("claude-opus-4-8", { api: opencodeMessagesApi }),
+				"claude-opus-5": syntheticSourceModel("claude-opus-5", { api: opencodeMessagesApi }),
+				"kimi-k3": syntheticSourceModel("kimi-k3", { api: opencodeChatApi }),
+				"gemini-3.8-flash": syntheticSourceModel("gemini-3.8-flash", {
+					api: opencodeGoogleApi,
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+			},
+		},
+		"opencode-go": {
+			models: {
+				"gpt-5.6-luna": syntheticSourceModel("gpt-5.6-luna", { api: opencodeGoResponsesApi }),
+				"kimi-k3": syntheticSourceModel("kimi-k3", { api: opencodeGoChatApi }),
+			},
+		},
+	},
+	{
+		openRouter: {
+			chat: [
+				openaiCompletionsFixture({ id: "openai/gpt-5.6-terra", provider: "openrouter", reasoning: true }),
+				openaiCompletionsFixture({ id: "openai/gpt-5.6-terra:batch", provider: "openrouter", reasoning: true }),
+				anthropicFixture({
+					id: "anthropic/claude-opus-5",
+					provider: "openrouter",
+					baseUrl: "https://openrouter.ai/api",
+				}),
+				openaiCompletionsFixture({ id: "moonshotai/kimi-k3", provider: "openrouter", reasoning: true }),
+			],
+			images: [],
+			classifiers: [],
+		},
+	},
+);
+
+function getCatalogModel(provider: string, id: string): Model<Api> {
+	const model = providerCatalog[provider]?.chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic model ${provider}/${id}`);
+	return model;
+}
 
 function fakeAuthContext(env: Record<string, string>, files: string[] = []): AuthContext {
 	return {
@@ -59,7 +303,7 @@ describe("builtin providers", () => {
 		expect(providers.length).toBe(builtinProviders().length);
 		expect(providers.map((p) => p.id)).toContain("anthropic");
 
-		const anthropic = models.getModel("anthropic", "claude-haiku-4-5");
+		const anthropic = models.getModels("anthropic")[0];
 		expect(anthropic?.api).toBe("anthropic-messages");
 
 		const all = models.getModels();
@@ -70,7 +314,9 @@ describe("builtin providers", () => {
 			expect(list.length).toBeGreaterThan(0);
 			expect(list.every((m) => m.provider === provider.id)).toBe(true);
 		}
-		expect(getBuiltinModel("radius", "deepseek-v4.1-flash")).toMatchObject({
+		const radiusModels = getBuiltinModels("radius");
+		expect(radiusModels.length).toBeGreaterThan(0);
+		expect(radiusModels[0]).toMatchObject({
 			api: "pi-messages",
 			provider: "radius",
 		});
@@ -92,14 +338,14 @@ describe("builtin providers", () => {
 	});
 
 	it("stores native constrained-sampling capabilities in model metadata", () => {
-		const gpt4o = getBuiltinModel("openai", "gpt-4o");
+		const gpt4o = getCatalogModel("openai", "gpt-4o");
 		expect(gpt4o.compat?.supportsStrictMode).toBe(true);
 		expect(gpt4o.compat?.supportsOpenAIGrammarTools).toBeUndefined();
-		expect(getBuiltinModel("openai", "gpt-5.4").compat).toMatchObject({
+		expect(getCatalogModel("openai", "gpt-5.4").compat).toMatchObject({
 			supportsStrictMode: true,
 			supportsOpenAIGrammarTools: true,
 		});
-		expect(getBuiltinModel("anthropic", "claude-haiku-4-5").compat?.supportsStrictTools).toBe(true);
+		expect(getCatalogModel("anthropic", "claude-haiku-4-5").compat?.supportsStrictTools).toBe(true);
 		const copilotClaude = getBuiltinModels("github-copilot").filter((model) => model.api === "anthropic-messages");
 		expect(copilotClaude.length).toBeGreaterThan(0);
 		for (const model of copilotClaude) expect(model.compat).toMatchObject({ supportsStrictTools: true });
@@ -107,11 +353,11 @@ describe("builtin providers", () => {
 
 	// #12316
 	it("sends effort changes in the conversation and warms the cache on GitHub Copilot", () => {
-		const opus = getBuiltinModel("github-copilot", "claude-opus-5.5");
+		const opus = getCatalogModel("github-copilot", "claude-opus-5.5");
 		expect(opus.compat?.supportsMidConvoEffort).toBe(true);
 		expect(opus.promptCache).toEqual({ short: 300, long: 3600 });
-		expect(getBuiltinModel("github-copilot", "gpt-6-sol").compat?.supportsMidConvoEffort).toBe(true);
-		expect(getBuiltinModel("github-copilot", "gpt-5.6-sol").compat?.supportsMidConvoEffort).toBeUndefined();
+		expect(getCatalogModel("github-copilot", "gpt-6-sol").compat?.supportsMidConvoEffort).toBe(true);
+		expect(getCatalogModel("github-copilot", "gpt-5.6-sol").compat?.supportsMidConvoEffort).toBeUndefined();
 	});
 
 	it("keeps the conservative resize profile on every vision model", () => {
@@ -125,19 +371,19 @@ describe("builtin providers", () => {
 	});
 
 	it("records known direct-provider image request limits", () => {
-		expect(getBuiltinModel("anthropic", "claude-haiku-4-5").inputLimits).toMatchObject({
+		expect(getCatalogModel("anthropic", "claude-haiku-4-5").inputLimits).toMatchObject({
 			maxRequestBytes: 32 * 1024 * 1024,
 			images: { maxPerRequest: 100 },
 		});
-		expect(getBuiltinModel("anthropic", "claude-opus-5").inputLimits?.images?.maxPerRequest).toBe(600);
-		expect(getBuiltinModel("amazon-bedrock", "anthropic.claude-haiku-4-5-20251001-v1:0").inputLimits).toMatchObject({
+		expect(getCatalogModel("anthropic", "claude-opus-5").inputLimits?.images?.maxPerRequest).toBe(600);
+		expect(getCatalogModel("amazon-bedrock", "anthropic.claude-haiku-4-5-20251001-v1:0").inputLimits).toMatchObject({
 			images: { maxPerMessage: 20 },
 		});
-		expect(getBuiltinModel("openai", "gpt-4o").inputLimits).toMatchObject({
+		expect(getCatalogModel("openai", "gpt-4o").inputLimits).toMatchObject({
 			maxRequestBytes: 512 * 1024 * 1024,
 			images: { maxPerRequest: 1500 },
 		});
-		expect(getBuiltinModel("google", "gemini-2.5-flash").inputLimits).toMatchObject({
+		expect(getCatalogModel("google", "gemini-2.5-flash").inputLimits).toMatchObject({
 			maxRequestBytes: 20 * 1024 * 1024,
 			images: { maxPerRequest: 3600 },
 		});
@@ -151,28 +397,27 @@ describe("builtin providers", () => {
 	it("uses models.dev effort levels for Google thinking models", () => {
 		// Regression test for https://github.com/earendil-works/pi/issues/9455
 		for (const provider of ["google", "google-vertex"] as const) {
-			expect(getSupportedThinkingLevels(getBuiltinModel(provider, "gemini-3.6-flash"))).toContain("minimal");
-			expect(getSupportedThinkingLevels(getBuiltinModel(provider, "gemini-3.8-flash"))).toEqual([
+			expect(getSupportedThinkingLevels(getCatalogModel(provider, "gemini-3.6-flash"))).toContain("minimal");
+			expect(getSupportedThinkingLevels(getCatalogModel(provider, "gemini-3.8-flash"))).toEqual([
 				"low",
 				"medium",
 				"high",
 			]);
-			expect(getSupportedThinkingLevels(getBuiltinModel(provider, "gemini-3.1-pro-preview"))).toEqual([
+			expect(getSupportedThinkingLevels(getCatalogModel(provider, "gemini-3.1-pro-preview"))).toEqual([
 				"low",
 				"medium",
 				"high",
 			]);
 		}
-		expect(getSupportedThinkingLevels(getBuiltinModel("opencode", "gemini-3.8-flash"))).toEqual([
+		expect(getSupportedThinkingLevels(getCatalogModel("opencode", "gemini-3.8-flash"))).toEqual([
 			"low",
 			"medium",
 			"high",
 		]);
-		expect(getSupportedThinkingLevels(getBuiltinModel("google", "gemma-4-31b-it"))).toEqual(["minimal", "high"]);
+		expect(getSupportedThinkingLevels(getCatalogModel("google", "gemma-4-31b-it"))).toEqual(["minimal", "high"]);
 	});
 
 	it("enables mid-conversation system messages only for verified models", () => {
-		const models = builtinModels();
 		const supported = [
 			["moonshotai", "kimi-k2.6"],
 			["moonshotai", "kimi-k2.7-code"],
@@ -223,64 +468,62 @@ describe("builtin providers", () => {
 			["openrouter", "openai/gpt-5.6-terra:batch"],
 		] as const;
 		for (const [provider, modelId] of supported) {
-			expect(models.getModel(provider, modelId), `${provider}/${modelId}`).toHaveProperty(
+			expect(getCatalogModel(provider, modelId), `${provider}/${modelId}`).toHaveProperty(
 				"compat.supportsMidConvoSystemMessages",
 				true,
 			);
 		}
 		for (const [provider, modelId] of unsupported) {
-			expect(models.getModel(provider, modelId), `${provider}/${modelId}`).not.toHaveProperty(
+			expect(getCatalogModel(provider, modelId), `${provider}/${modelId}`).not.toHaveProperty(
 				"compat.supportsMidConvoSystemMessages",
 			);
 		}
 	});
 
 	it("routes proxied tool changes through verified transports only", () => {
-		const models = builtinModels();
 		for (const [provider, modelId] of [
 			["opencode", "gpt-5.6-terra"],
 			["github-copilot", "gpt-6.1-terra"],
 		] as const) {
 			// Proxies pass `additional_tools` through to OpenAI but are not verified for tool search.
-			expect(models.getModel(provider, modelId)?.compat, `${provider}/${modelId}`).toMatchObject({
+			expect(getCatalogModel(provider, modelId).compat, `${provider}/${modelId}`).toMatchObject({
 				supportsAdditionalTools: true,
 			});
-			expect(models.getModel(provider, modelId)?.compat, `${provider}/${modelId}`).not.toHaveProperty(
+			expect(getCatalogModel(provider, modelId).compat, `${provider}/${modelId}`).not.toHaveProperty(
 				"supportsToolSearch",
 			);
 		}
 		// OpenCode rejects `tool_addition`/`tool_removal` blocks; Copilot passes them through (#12316).
-		expect(models.getModel("opencode", "claude-opus-5")?.compat).not.toHaveProperty("supportsMidConvoToolChanges");
+		expect(getCatalogModel("opencode", "claude-opus-5").compat).not.toHaveProperty("supportsMidConvoToolChanges");
 		for (const [provider, modelId] of [
 			["anthropic", "claude-opus-5"],
 			["github-copilot", "claude-opus-5.5"],
 		] as const) {
-			expect(models.getModel(provider, modelId)?.compat, `${provider}/${modelId}`).toMatchObject({
+			expect(getCatalogModel(provider, modelId).compat, `${provider}/${modelId}`).toMatchObject({
 				supportsMidConvoToolChanges: true,
 			});
 		}
 		// Kimi-style tool-bearing system messages survive Moonshot and OpenCode.
 		for (const provider of ["moonshotai", "moonshotai-cn", "opencode", "opencode-go"] as const) {
-			expect(models.getModel(provider, "kimi-k3")?.compat, provider).toMatchObject({
+			expect(getCatalogModel(provider, "kimi-k3").compat, provider).toMatchObject({
 				supportsMidConvoToolAdditions: true,
 			});
 		}
 		for (const provider of ["moonshotai", "moonshotai-cn"] as const) {
 			for (const modelId of ["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"] as const) {
-				expect(models.getModel(provider, modelId)?.compat, `${provider}/${modelId}`).not.toHaveProperty(
+				expect(getCatalogModel(provider, modelId).compat, `${provider}/${modelId}`).not.toHaveProperty(
 					"supportsMidConvoToolAdditions",
 				);
 			}
 		}
-		expect(models.getModel("openrouter", "openai/gpt-5.6-terra")?.compat).not.toHaveProperty(
+		expect(getCatalogModel("openrouter", "openai/gpt-5.6-terra").compat).not.toHaveProperty(
 			"supportsMidConvoToolAdditions",
 		);
 	});
 
 	it("uses official Kimi K3 pricing for Moonshot providers", () => {
-		const models = builtinModels();
 		for (const provider of ["moonshotai", "moonshotai-cn"]) {
-			expect(models.getModel(provider, "kimi-k3")?.cost).toEqual({
+			expect(getCatalogModel(provider, "kimi-k3").cost).toEqual({
 				input: 3,
 				output: 15,
 				cacheRead: 0.3,
@@ -290,14 +533,13 @@ describe("builtin providers", () => {
 	});
 
 	it("uses API-equivalent implied pricing for Kimi Coding subscription models", () => {
-		const models = builtinModels();
 		const expectedCosts = {
 			k3: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 0 },
 			"kimi-for-coding-highspeed": { input: 1.9, output: 8, cacheRead: 0.38, cacheWrite: 0 },
 		};
 
 		for (const [modelId, cost] of Object.entries(expectedCosts)) {
-			expect(models.getModel("kimi-coding", modelId)?.cost).toEqual(cost);
+			expect(getCatalogModel("kimi-coding", modelId).cost).toEqual(cost);
 		}
 	});
 

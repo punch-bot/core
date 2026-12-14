@@ -1,8 +1,75 @@
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import cloudflareAiGatewayProviderDef from "../catalog/providers/cloudflare-ai-gateway.ts";
+import githubCopilotProviderDef from "../catalog/providers/github-copilot.ts";
+import openaiProviderDef from "../catalog/providers/openai.ts";
+import opencodeProviderDef from "../catalog/providers/opencode.ts";
 import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
 import type { Model } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
+import { buildSyntheticCatalog, openaiResponsesFixture, syntheticSourceModel } from "./test-models.ts";
+
+const openaiResponsesApi = { responses: { base_url: "https://api.openai.com/v1" } };
+
+const compatCatalog = buildSyntheticCatalog(
+	[openaiProviderDef, githubCopilotProviderDef, cloudflareAiGatewayProviderDef, opencodeProviderDef],
+	{
+		openai: {
+			models: {
+				"gpt-5.1": syntheticSourceModel("gpt-5.1", { api: openaiResponsesApi }),
+				"gpt-5.2": syntheticSourceModel("gpt-5.2", { api: openaiResponsesApi }),
+				"gpt-5.2-pro": syntheticSourceModel("gpt-5.2-pro", { api: openaiResponsesApi }),
+				"gpt-5.3-codex": syntheticSourceModel("gpt-5.3-codex", { api: openaiResponsesApi }),
+				"gpt-5.4": syntheticSourceModel("gpt-5.4", {
+					api: openaiResponsesApi,
+					cost: { text: { input: { price: 2.5 }, output: { price: 15 } } },
+				}),
+				"gpt-5.4-mini": syntheticSourceModel("gpt-5.4-mini", { api: openaiResponsesApi }),
+				"gpt-5.4-nano": syntheticSourceModel("gpt-5.4-nano", { api: openaiResponsesApi }),
+				"gpt-5.4-pro": syntheticSourceModel("gpt-5.4-pro", { api: openaiResponsesApi }),
+				"gpt-5.5": syntheticSourceModel("gpt-5.5", {
+					api: openaiResponsesApi,
+					cost: { text: { input: { price: 2 }, output: { price: 10 } } },
+				}),
+				"gpt-5.5-pro": syntheticSourceModel("gpt-5.5-pro", { api: openaiResponsesApi }),
+				"gpt-5.6-sol": syntheticSourceModel("gpt-5.6-sol", { api: openaiResponsesApi }),
+				"gpt-5.6-terra": syntheticSourceModel("gpt-5.6-terra", { api: openaiResponsesApi }),
+				"gpt-5.6-luna": syntheticSourceModel("gpt-5.6-luna", { api: openaiResponsesApi }),
+				"gpt-6-sol": syntheticSourceModel("gpt-6-sol", { api: openaiResponsesApi }),
+				"gpt-6-luna": syntheticSourceModel("gpt-6-luna", { api: openaiResponsesApi }),
+			},
+		},
+		"github-copilot": {
+			models: {
+				"gpt-6-sol": syntheticSourceModel("gpt-6-sol"),
+				"gpt-5.3-codex": syntheticSourceModel("gpt-5.3-codex"),
+				"mai-code-2": syntheticSourceModel("mai-code-2"),
+				"grok-4.7": syntheticSourceModel("grok-4.7"),
+			},
+		},
+		"cloudflare-ai-gateway": {
+			models: {
+				"openai/gpt-5.6-sol": syntheticSourceModel("openai/gpt-5.6-sol"),
+			},
+		},
+		opencode: {
+			models: {
+				"gpt-5.4": syntheticSourceModel("gpt-5.4", {
+					api: { responses: { base_url: "https://opencode.ai/zen/v1" } },
+				}),
+			},
+		},
+	},
+);
+
+function getCatalogModel(
+	provider: "openai" | "github-copilot" | "cloudflare-ai-gateway" | "opencode",
+	id: string,
+): Model<"openai-responses"> {
+	const model = compatCatalog[provider].chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic model ${provider}/${id}`);
+	return model as Model<"openai-responses">;
+}
 
 type CapturedHeaders = Headers | string[][] | Record<string, string | readonly string[]> | undefined;
 
@@ -30,7 +97,7 @@ function getHeader(headers: CapturedHeaders, name: string): string | null {
 
 async function captureOpenAIResponseHeaders(
 	options: Parameters<typeof streamOpenAIResponses>[2],
-	model: Model<"openai-responses"> = getModel("openai", "gpt-5.4"),
+	model: Model<"openai-responses"> = openaiResponsesFixture(),
 ): Promise<{
 	sessionId: string | null;
 	clientRequestId: string | null;
@@ -77,7 +144,7 @@ describe("openai-responses provider defaults", () => {
 
 	// #2567: Copilot rejected reasoning.effort "none". gpt-6-sol has off: "none", so this exercises the Copilot exception.
 	it("omits reasoning when no reasoning is requested", async () => {
-		const model = getModel("github-copilot", "gpt-6-sol");
+		const model = getCatalogModel("github-copilot", "gpt-6-sol");
 		let capturedPayload: unknown;
 
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -122,7 +189,7 @@ describe("openai-responses provider defaults", () => {
 		);
 
 		const stream = streamOpenAIResponses(
-			getModel("openai", "gpt-5.6-luna"),
+			getCatalogModel("openai", "gpt-5.6-luna"),
 			normalizeContext({
 				messages: [
 					{
@@ -161,10 +228,10 @@ describe("openai-responses provider defaults", () => {
 
 	// #12286: Copilot treats tools without `strict` as strict and fills omitted optional arguments.
 	it.each([
-		getModel("cloudflare-ai-gateway", "gpt-5.6-sol"),
-		getModel("github-copilot", "gpt-5.3-codex"),
-		getModel("github-copilot", "mai-code-2"),
-		getModel("github-copilot", "grok-4.7"),
+		getCatalogModel("cloudflare-ai-gateway", "gpt-5.6-sol"),
+		getCatalogModel("github-copilot", "gpt-5.3-codex"),
+		getCatalogModel("github-copilot", "mai-code-2"),
+		getCatalogModel("github-copilot", "grok-4.7"),
 	])("sets strict mode explicitly for $provider/$id Responses tools", async (model) => {
 		let capturedPayload: CapturedResponsesPayload | undefined;
 
@@ -229,7 +296,7 @@ describe("openai-responses provider defaults", () => {
 		"gpt-6-sol",
 		"gpt-6-luna",
 	] as const)("sends none reasoning effort for OpenAI %s when no reasoning is requested", async (modelId) => {
-		const model = getModel("openai", modelId);
+		const model = getCatalogModel("openai", modelId);
 		let capturedPayload: unknown;
 
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -265,7 +332,7 @@ describe("openai-responses provider defaults", () => {
 	it.each(["gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"] as const)(
 		"omits reasoning effort for OpenAI %s when off is unsupported",
 		async (modelId) => {
-			const model = getModel("openai", modelId);
+			const model = getCatalogModel("openai", modelId);
 			let capturedPayload: unknown;
 
 			vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -318,7 +385,7 @@ describe("openai-responses provider defaults", () => {
 		);
 
 		const stream = streamOpenAIResponses(
-			getModel("openai", "gpt-5.4"),
+			openaiResponsesFixture(),
 			normalizeContext({
 				systemPrompt: "sys",
 				messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
@@ -341,7 +408,7 @@ describe("openai-responses provider defaults", () => {
 
 	it("sets cache-affinity headers for proxy OpenAI Responses requests with a sessionId", async () => {
 		const proxyModel: Model<"openai-responses"> = {
-			...getModel("openai", "gpt-5.4"),
+			...openaiResponsesFixture(),
 			provider: "opencode",
 			baseUrl: "https://proxy.example.com/v1",
 		};
@@ -353,7 +420,7 @@ describe("openai-responses provider defaults", () => {
 
 	it("uses OpenRouter session-affinity header when configured", async () => {
 		const proxyModel: Model<"openai-responses"> = {
-			...getModel("openai", "gpt-5.4"),
+			...openaiResponsesFixture(),
 			provider: "proxy",
 			baseUrl: "https://proxy.example.com/v1",
 			compat: { sessionAffinityFormat: "openrouter" },
@@ -378,7 +445,7 @@ describe("openai-responses provider defaults", () => {
 
 	it("auto-detects OpenRouter session-affinity header for OpenRouter Responses endpoints", async () => {
 		const openRouterModel: Model<"openai-responses"> = {
-			...getModel("openai", "gpt-5.4"),
+			...openaiResponsesFixture(),
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
 		};
@@ -402,7 +469,7 @@ describe("openai-responses provider defaults", () => {
 
 	it("uses OpenAI no-session format when configured", async () => {
 		const proxyModel: Model<"openai-responses"> = {
-			...getModel("openai", "gpt-5.4"),
+			...openaiResponsesFixture(),
 			provider: "proxy",
 			baseUrl: "https://proxy.example.com/v1",
 			compat: { sessionAffinityFormat: "openai-nosession" },
@@ -426,7 +493,7 @@ describe("openai-responses provider defaults", () => {
 	});
 
 	it("uses OpenAI no-session format for OpenCode Responses models", async () => {
-		const model = getModel("opencode", "gpt-5.4");
+		const model = getCatalogModel("opencode", "gpt-5.4");
 		let capturedPayload: CapturedResponsesPayload | undefined;
 		const captured = await captureOpenAIResponseHeaders(
 			{
@@ -447,7 +514,7 @@ describe("openai-responses provider defaults", () => {
 
 	it("can omit OpenAI session-id header while preserving other affinity data", async () => {
 		const proxyModel: Model<"openai-responses"> = {
-			...getModel("openai", "gpt-5.4"),
+			...openaiResponsesFixture(),
 			provider: "opencode",
 			baseUrl: "https://proxy.example.com/v1",
 			compat: { sessionAffinityFormat: "openai-nosession" },
@@ -498,7 +565,7 @@ describe("openai-responses provider defaults", () => {
 	] as const)(
 		"applies %s cost multiplier for requested %s and returned %s service tier",
 		async (modelId, serviceTier, responseServiceTier, multiplier) => {
-			const model = getModel("openai", modelId);
+			const model = getCatalogModel("openai", modelId);
 			const tokenCount = 100_000;
 			const tokenScale = tokenCount / 1_000_000;
 			const sse = `${[
@@ -561,7 +628,7 @@ describe("openai-responses max_output_tokens compat", () => {
 		);
 
 		const stream = streamOpenAIResponses(
-			getModel("openai", "gpt-5.4"),
+			openaiResponsesFixture(),
 			normalizeContext({
 				systemPrompt: "sys",
 				messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
@@ -583,7 +650,7 @@ describe("openai-responses max_output_tokens compat", () => {
 	});
 
 	it("omits max_output_tokens when supportsMaxOutputTokens is false", async () => {
-		const baseModel = getModel("openai", "gpt-5.4");
+		const baseModel = openaiResponsesFixture();
 		const model: Model<"openai-responses"> = {
 			...baseModel,
 			compat: { ...baseModel.compat, supportsMaxOutputTokens: false },
