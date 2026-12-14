@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { completeSimple, getModel } from "../src/compat.ts";
+import { completeSimple } from "../src/compat.ts";
+import { requireLiveModelForApi } from "./live-test-models.ts";
 
 function createLongSystemPrompt(): string {
 	const nonce = `${Date.now()}-${Math.random()}`;
@@ -15,7 +16,12 @@ describe.skipIf(!process.env.OPENROUTER_API_KEY)("OpenRouter cache_write repro E
 		"regression: preserves cache_write_tokens on openai-completions stream path",
 		{ retry: 2, timeout: 90000 },
 		async () => {
-			const model = getModel("openrouter", "google/gemini-3.8-flash");
+			const model = requireLiveModelForApi(
+				"openrouter",
+				"openai-completions",
+				(m) => m.cost.cacheWrite > 0 || m.cost.cacheRead > 0,
+				"cache-enabled openai-completions",
+			);
 			const context = {
 				systemPrompt: createLongSystemPrompt(),
 				messages: [

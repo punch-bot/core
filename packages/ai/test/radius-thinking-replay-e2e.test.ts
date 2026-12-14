@@ -29,9 +29,10 @@
  * an `anthropic` entry for the control. Each test makes three paid requests.
  */
 import { describe, expect, it } from "vitest";
-import { completeSimple, getModel } from "../src/compat.ts";
+import { completeSimple } from "../src/compat.ts";
 import { getEnvApiKey } from "../src/env-api-keys.ts";
 import type { Api, AssistantMessage, Context, Message, Model, Tool, ToolResultMessage } from "../src/types.ts";
+import { requireLiveModel, requireLiveModelForApi } from "./live-test-models.ts";
 import { resolveApiKey } from "./oauth.ts";
 
 const radiusKey = process.env.RADIUS_API_KEY ?? (await resolveApiKey("radius"));
@@ -110,7 +111,12 @@ async function replayedThinkingTokens<TApi extends Api>(
 
 describe("replayed Claude thinking stays in context", () => {
 	it.skipIf(!anthropicKey)("anthropic keeps it (control)", { timeout: 180000 }, async () => {
-		const model = getModel("anthropic", "claude-opus-5-5");
+		const model = requireLiveModelForApi(
+			"anthropic",
+			"anthropic-messages",
+			(m) => m.compat?.supportsMidConvoEffort === true,
+			"managed effort Anthropic model",
+		);
 		const { reply, result } = await thinkingTurn(model, anthropicKey!);
 		expect(reply.providerThinkingLevel).toBe("high");
 		const added = await replayedThinkingTokens(model, anthropicKey!, reply, result);
@@ -118,7 +124,11 @@ describe("replayed Claude thinking stays in context", () => {
 	});
 
 	it.skipIf(!radiusKey)("radius keeps it", { timeout: 180000 }, async () => {
-		const model = getModel("radius", "claude-opus-5-5");
+		const model = requireLiveModel(
+			"radius",
+			(m) => m.reasoning && m.id.startsWith("claude-"),
+			"reasoning Claude model on Radius",
+		);
 		const { reply, result } = await thinkingTurn(model, radiusKey!);
 		// Cause: without this level, the replayed block has no effort marker and Anthropic drops it.
 		expect.soft(reply.providerThinkingLevel, "radius done event omits providerThinkingLevel").toBe("high");
@@ -128,7 +138,11 @@ describe("replayed Claude thinking stays in context", () => {
 	});
 
 	it.skipIf(!radiusKey)("radius keeps it when the client supplies the level", { timeout: 180000 }, async () => {
-		const model = getModel("radius", "claude-opus-5-5");
+		const model = requireLiveModel(
+			"radius",
+			(m) => m.reasoning && m.id.startsWith("claude-"),
+			"reasoning Claude model on Radius",
+		);
 		const { reply, result } = await thinkingTurn(model, radiusKey!);
 		const added = await replayedThinkingTokens(
 			model,

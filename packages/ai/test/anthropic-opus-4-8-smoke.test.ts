@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { getModel, streamSimple } from "../src/compat.ts";
+import { streamSimple } from "../src/compat.ts";
 import type { Context } from "../src/types.ts";
+import { requireLiveModelForApi } from "./live-test-models.ts";
 
 interface AnthropicThinkingPayload {
 	thinking?: { type: string };
@@ -21,9 +22,14 @@ function makeContext(): Context {
 	};
 }
 
-describe.skipIf(!process.env.ANTHROPIC_API_KEY)("Anthropic Opus 4.8 smoke", () => {
-	it("streams Claude Opus 4.8 with reasoning enabled", { retry: 2, timeout: 30000 }, async () => {
-		const model = getModel("anthropic", "claude-opus-4-8");
+describe.skipIf(!process.env.ANTHROPIC_API_KEY)("Anthropic adaptive thinking smoke", () => {
+	it("streams an adaptive-thinking Anthropic model with reasoning enabled", { retry: 2, timeout: 30000 }, async () => {
+		const model = requireLiveModelForApi(
+			"anthropic",
+			"anthropic-messages",
+			(m) => m.compat?.forceAdaptiveThinking === true,
+			"adaptive thinking",
+		);
 		let capturedPayload: AnthropicThinkingPayload | undefined;
 		const s = streamSimple(model, makeContext(), {
 			reasoning: "high",

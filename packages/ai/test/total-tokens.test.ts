@@ -1,3 +1,4 @@
+import { requireLiveModel } from "./live-test-models.ts";
 /**
  * Test totalTokens field across all providers.
  *
@@ -13,7 +14,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { complete, getModel } from "../src/compat.ts";
+import { complete } from "../src/compat.ts";
 import type { Api, Context, Model, StreamOptions, Usage } from "../src/types.ts";
 
 type StreamOptionsWithExtras = StreamOptions & Record<string, unknown>;
@@ -107,7 +108,7 @@ describe("totalTokens field", () => {
 			"claude-sonnet-4-6 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("anthropic", "claude-sonnet-4-6");
+				const llm = requireLiveModel("anthropic", { api: "anthropic-messages" });
 
 				console.log(`\nAnthropic / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.ANTHROPIC_API_KEY });
@@ -130,7 +131,7 @@ describe("totalTokens field", () => {
 			"claude-sonnet-4 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("anthropic", "claude-sonnet-4-6");
+				const llm = requireLiveModel("anthropic", { api: "anthropic-messages" });
 
 				console.log(`\nAnthropic OAuth / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: anthropicOAuthToken });
@@ -157,7 +158,10 @@ describe("totalTokens field", () => {
 			"gpt-4o-mini - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
+				const { compat: _compat, ...baseModel } = requireLiveModel("openai", {
+					api: "openai-responses",
+					reasoning: false,
+				});
 				void _compat;
 				const llm: Model<"openai-completions"> = {
 					...baseModel,
@@ -181,7 +185,7 @@ describe("totalTokens field", () => {
 			"claude-haiku-4.5 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("openai", "gpt-4o");
+				const llm = requireLiveModel("openai", { api: "openai-responses", reasoning: false });
 
 				console.log(`\nOpenAI Responses / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm);
@@ -200,7 +204,7 @@ describe("totalTokens field", () => {
 			"gpt-4o-mini - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("azure", "gpt-4o-mini");
+				const llm = requireLiveModel("azure");
 				const azureDeploymentName = resolveAzureDeploymentName(llm.id);
 				const azureOptions = azureDeploymentName ? { azureDeploymentName } : {};
 
@@ -225,7 +229,7 @@ describe("totalTokens field", () => {
 			"gemini-2.5-flash - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("google", "gemini-2.5-flash");
+				const llm = requireLiveModel("google");
 
 				console.log(`\nGoogle / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm);
@@ -245,7 +249,7 @@ describe("totalTokens field", () => {
 
 	describe.skipIf(!process.env.XAI_API_KEY)("xAI", () => {
 		it("grok-4.3 - should return totalTokens equal to sum of components", { retry: 3, timeout: 60000 }, async () => {
-			const llm = getModel("xai", "grok-4.3");
+			const llm = requireLiveModel("xai");
 
 			console.log(`\nxAI / ${llm.id}:`);
 			const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.XAI_API_KEY });
@@ -267,7 +271,7 @@ describe("totalTokens field", () => {
 			"openai/gpt-oss-120b - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("groq", "openai/gpt-oss-120b");
+				const llm = requireLiveModel("groq");
 
 				console.log(`\nGroq / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.GROQ_API_KEY });
@@ -290,7 +294,7 @@ describe("totalTokens field", () => {
 			"gpt-oss-120b - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("cerebras", "gpt-oss-120b");
+				const llm = requireLiveModel("cerebras");
 
 				console.log(`\nCerebras / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.CEREBRAS_API_KEY });
@@ -313,7 +317,7 @@ describe("totalTokens field", () => {
 			"@cf/zai-org/glm-5.3 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("cloudflare-workers-ai", "@cf/zai-org/glm-5.3");
+				const llm = requireLiveModel("cloudflare-workers-ai");
 
 				console.log(`\nCloudflare Workers AI / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -338,7 +342,7 @@ describe("totalTokens field", () => {
 			"workers-ai/@cf/zai-org/glm-5.3 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("cloudflare-ai-gateway", "workers-ai/@cf/zai-org/glm-5.3");
+				const llm = requireLiveModel("cloudflare-ai-gateway", { idPrefix: "workers-ai/" });
 
 				console.log(`\nCloudflare AI Gateway / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -360,7 +364,7 @@ describe("totalTokens field", () => {
 
 	describe.skipIf(!process.env.HF_TOKEN)("Hugging Face", () => {
 		it("Kimi-K2.5 - should return totalTokens equal to sum of components", { retry: 3, timeout: 60000 }, async () => {
-			const llm = getModel("huggingface", "moonshotai/Kimi-K2.5");
+			const llm = requireLiveModel("huggingface");
 
 			console.log(`\nHugging Face / ${llm.id}:`);
 			const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.HF_TOKEN });
@@ -379,7 +383,7 @@ describe("totalTokens field", () => {
 
 	describe.skipIf(!process.env.TOGETHER_API_KEY)("Together AI", () => {
 		it("Kimi-K2.6 - should return totalTokens equal to sum of components", { retry: 3, timeout: 60000 }, async () => {
-			const llm = getModel("together", "moonshotai/Kimi-K3");
+			const llm = requireLiveModel("together");
 
 			console.log(`\nTogether AI / ${llm.id}:`);
 			const { first, second } = await testTotalTokensWithCache(llm, {
@@ -401,7 +405,7 @@ describe("totalTokens field", () => {
 
 	describe.skipIf(!process.env.BASETEN_API_KEY)("Baseten", () => {
 		it("GLM 5.2 - should return totalTokens equal to sum of components", { retry: 3, timeout: 60000 }, async () => {
-			const llm = getModel("baseten", "zai-org/GLM-5.2");
+			const llm = requireLiveModel("baseten");
 
 			console.log(`\nBaseten / ${llm.id}:`);
 			const { first, second } = await testTotalTokensWithCache(llm, {
@@ -423,7 +427,7 @@ describe("totalTokens field", () => {
 
 	describe.skipIf(!process.env.ZAI_API_KEY)("z.ai", () => {
 		it("glm-5.4 - should return totalTokens equal to sum of components", { retry: 3, timeout: 60000 }, async () => {
-			const llm = getModel("zai", "glm-5.4");
+			const llm = requireLiveModel("zai");
 
 			console.log(`\nz.ai / ${llm.id}:`);
 			const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.ZAI_API_KEY });
@@ -445,7 +449,7 @@ describe("totalTokens field", () => {
 			"mistral-medium-latest - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("mistral", "mistral-medium-latest");
+				const llm = requireLiveModel("mistral");
 
 				console.log(`\nMistral / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.MISTRAL_API_KEY });
@@ -468,7 +472,7 @@ describe("totalTokens field", () => {
 			"MiniMax-M2.7 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("minimax", "MiniMax-M2.7");
+				const llm = requireLiveModel("minimax");
 
 				console.log(`\nMiniMax / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.MINIMAX_API_KEY });
@@ -491,7 +495,7 @@ describe("totalTokens field", () => {
 			"mimo-v2.6-pro - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("xiaomi", "mimo-v2.6-pro");
+				const llm = requireLiveModel("xiaomi");
 
 				console.log(`\nXiaomi MiMo / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.XIAOMI_API_KEY });
@@ -514,7 +518,7 @@ describe("totalTokens field", () => {
 			"mimo-v2.6-pro - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("xiaomi-token-plan-cn", "mimo-v2.6-pro");
+				const llm = requireLiveModel("xiaomi-token-plan-cn");
 
 				console.log(`\nXiaomi MiMo Token Plan CN / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -539,7 +543,7 @@ describe("totalTokens field", () => {
 			"mimo-v2.6-pro - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("xiaomi-token-plan-ams", "mimo-v2.6-pro");
+				const llm = requireLiveModel("xiaomi-token-plan-ams");
 
 				console.log(`\nXiaomi MiMo Token Plan AMS / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -564,7 +568,7 @@ describe("totalTokens field", () => {
 			"mimo-v2.6-pro - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("xiaomi-token-plan-sgp", "mimo-v2.6-pro");
+				const llm = requireLiveModel("xiaomi-token-plan-sgp");
 
 				console.log(`\nXiaomi MiMo Token Plan SGP / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -589,7 +593,7 @@ describe("totalTokens field", () => {
 			"qwen3.7-max - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("qwen-token-plan", "qwen3.7-max");
+				const llm = requireLiveModel("qwen-token-plan");
 
 				console.log(`\nQwen Token Plan / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -614,7 +618,7 @@ describe("totalTokens field", () => {
 			"qwen3.8-max - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("qwen-token-plan-individual", "qwen3.8-max");
+				const llm = requireLiveModel("qwen-token-plan-individual");
 
 				console.log(`\nQwen Token Plan Individual / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -639,7 +643,7 @@ describe("totalTokens field", () => {
 			"qwen3.7-max - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("qwen-token-plan-cn", "qwen3.7-max");
+				const llm = requireLiveModel("qwen-token-plan-cn");
 
 				console.log(`\nQwen Token Plan CN / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -660,7 +664,7 @@ describe("totalTokens field", () => {
 			"qwen3.8-max - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("qwen-token-plan-individual-cn", "qwen3.8-max");
+				const llm = requireLiveModel("qwen-token-plan-individual-cn");
 
 				console.log(`\nQwen Token Plan Individual CN / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, {
@@ -685,7 +689,7 @@ describe("totalTokens field", () => {
 			"kimi-for-coding - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("kimi-coding", "kimi-for-coding");
+				const llm = requireLiveModel("kimi-coding");
 
 				console.log(`\nKimi For Coding / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.KIMI_API_KEY });
@@ -708,7 +712,7 @@ describe("totalTokens field", () => {
 			"google/gemini-2.5-flash - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("vercel-ai-gateway", "google/gemini-2.5-flash");
+				const llm = requireLiveModel("vercel-ai-gateway", { idPrefix: "google/" });
 
 				console.log(`\nVercel AI Gateway / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.AI_GATEWAY_API_KEY });
@@ -731,7 +735,7 @@ describe("totalTokens field", () => {
 			"anthropic/claude-sonnet-4.5 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("openrouter", "anthropic/claude-sonnet-4.5");
+				const llm = requireLiveModel("openrouter", { idPrefix: "anthropic/" });
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.OPENROUTER_API_KEY });
@@ -748,7 +752,7 @@ describe("totalTokens field", () => {
 			"deepseek/deepseek-chat - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("openrouter", "deepseek/deepseek-chat");
+				const llm = requireLiveModel("openrouter", { idPrefix: "deepseek/" });
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.OPENROUTER_API_KEY });
@@ -765,7 +769,7 @@ describe("totalTokens field", () => {
 			"mistralai/mistral-small-3.2-24b-instruct - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("openrouter", "mistralai/mistral-small-3.2-24b-instruct");
+				const llm = requireLiveModel("openrouter", { idPrefix: "mistralai/" });
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.OPENROUTER_API_KEY });
@@ -782,7 +786,7 @@ describe("totalTokens field", () => {
 			"google/gemini-3.8-flash - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("openrouter", "google/gemini-3.8-flash");
+				const llm = requireLiveModel("openrouter", { idPrefix: "google/" });
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.OPENROUTER_API_KEY });
@@ -799,7 +803,7 @@ describe("totalTokens field", () => {
 			"deepseek/deepseek-chat - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("openrouter", "deepseek/deepseek-chat");
+				const llm = requireLiveModel("openrouter", { idPrefix: "deepseek/" });
 
 				console.log(`\nOpenRouter / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: process.env.OPENROUTER_API_KEY });
@@ -822,7 +826,7 @@ describe("totalTokens field", () => {
 			"claude-haiku-4.5 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("github-copilot", "claude-haiku-4.5");
+				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
 
 				console.log(`\nGitHub Copilot / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: githubCopilotToken });
@@ -839,7 +843,7 @@ describe("totalTokens field", () => {
 			"claude-sonnet-4 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("github-copilot", "claude-sonnet-4.6");
+				const llm = requireLiveModel("github-copilot", { api: "anthropic-messages" });
 
 				console.log(`\nGitHub Copilot / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: githubCopilotToken });
@@ -864,7 +868,7 @@ describe("totalTokens field", () => {
 			"claude-sonnet-4-5 - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("amazon-bedrock", "global.anthropic.claude-sonnet-4-5-20250929-v1:0");
+				const llm = requireLiveModel("amazon-bedrock", { idPrefix: "anthropic.claude" });
 
 				console.log(`\nAmazon Bedrock / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm);
@@ -887,7 +891,7 @@ describe("totalTokens field", () => {
 			"gpt-6.1-sol - should return totalTokens equal to sum of components",
 			{ retry: 3, timeout: 60000 },
 			async () => {
-				const llm = getModel("openai-codex", "gpt-6.1-sol");
+				const llm = requireLiveModel("openai-codex");
 
 				console.log(`\nOpenAI Codex / ${llm.id}:`);
 				const { first, second } = await testTotalTokensWithCache(llm, { apiKey: openaiCodexToken });

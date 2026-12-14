@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { getModel, stream } from "../src/compat.ts";
+import { stream, supportsXhigh } from "../src/compat.ts";
 import type { Context, Model } from "../src/types.ts";
+import { requireLiveModelForApi } from "./live-test-models.ts";
 
 function makeContext(): Context {
 	return {
@@ -15,10 +16,10 @@ function makeContext(): Context {
 }
 
 describe.skipIf(!process.env.OPENAI_API_KEY)("xhigh reasoning", () => {
-	describe("gpt 5.5 (supports xhigh)", () => {
+	describe("OpenAI model supporting xhigh", () => {
 		// Note: codex models only support the responses API, not chat completions
 		it("should work with openai-responses", async () => {
-			const model = getModel("openai", "gpt-5.5");
+			const model = requireLiveModelForApi("openai", "openai-responses", (m) => supportsXhigh(m), "xhigh-capable");
 			const s = stream(model, makeContext(), { reasoningEffort: "xhigh" });
 			let hasThinking = false;
 
@@ -35,9 +36,14 @@ describe.skipIf(!process.env.OPENAI_API_KEY)("xhigh reasoning", () => {
 		});
 	});
 
-	describe("gpt-5.1 (does not support xhigh)", () => {
+	describe("OpenAI reasoning model without xhigh", () => {
 		it("should error with openai-responses when using xhigh", async () => {
-			const model = getModel("openai", "gpt-5.1");
+			const model = requireLiveModelForApi(
+				"openai",
+				"openai-responses",
+				(m) => m.reasoning && !supportsXhigh(m),
+				"reasoning without xhigh",
+			);
 			const s = stream(model, makeContext(), { reasoningEffort: "xhigh" });
 
 			for await (const _ of s) {
@@ -50,7 +56,12 @@ describe.skipIf(!process.env.OPENAI_API_KEY)("xhigh reasoning", () => {
 		});
 
 		it("should error with openai-completions when using xhigh", async () => {
-			const { compat: _compat, ...baseModel } = getModel("openai", "gpt-5.1");
+			const { compat: _compat, ...baseModel } = requireLiveModelForApi(
+				"openai",
+				"openai-responses",
+				(m) => m.reasoning && !supportsXhigh(m),
+				"reasoning without xhigh",
+			);
 			void _compat;
 			const model: Model<"openai-completions"> = {
 				...baseModel,

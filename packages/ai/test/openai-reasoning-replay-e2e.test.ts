@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
-import { getModel, completeSimple as runSimple } from "../src/compat.ts";
+import { completeSimple as runSimple } from "../src/compat.ts";
 import type {
 	Api,
 	AssistantMessage,
@@ -10,6 +10,7 @@ import type {
 	SimpleStreamOptions,
 	ThinkingLevel,
 } from "../src/types.ts";
+import { pickLiveModelForApi } from "./live-test-models.ts";
 import { resolveApiKey } from "./oauth.ts";
 
 const codexToken = await resolveApiKey("openai-codex");
@@ -22,21 +23,36 @@ interface Target {
 	options?: SimpleStreamOptions;
 }
 
+const openaiReplayModel = pickLiveModelForApi(
+	"openai",
+	"openai-responses",
+	(m) => m.reasoning && m.thinkingLevelMap?.off === null,
+);
+const codexReplayModel = pickLiveModelForApi(
+	"openai-codex",
+	"openai-codex-responses",
+	(m) => m.reasoning && m.thinkingLevelMap?.off === null,
+);
+
 const targets: Target[] = [
-	{ name: "OpenAI", model: getModel("openai", "gpt-6.2-sol"), apiKey: process.env.OPENAI_API_KEY },
-	{
-		name: "Codex over SSE",
-		model: getModel("openai-codex", "gpt-6.2-sol"),
-		apiKey: codexToken,
-		options: { transport: "sse" },
-	},
-	{
-		// WebSocket continuation sends only the new input after previous_response_id.
-		name: "Codex over WebSocket",
-		model: getModel("openai-codex", "gpt-6.2-sol"),
-		apiKey: codexToken,
-		options: { transport: "websocket", sessionId: "pi-e2e-reasoning-replay" },
-	},
+	...(openaiReplayModel ? [{ name: "OpenAI", model: openaiReplayModel, apiKey: process.env.OPENAI_API_KEY }] : []),
+	...(codexReplayModel
+		? [
+				{
+					name: "Codex over SSE",
+					model: codexReplayModel,
+					apiKey: codexToken,
+					options: { transport: "sse" as const },
+				},
+				{
+					// WebSocket continuation sends only the new input after previous_response_id.
+					name: "Codex over WebSocket",
+					model: codexReplayModel,
+					apiKey: codexToken,
+					options: { transport: "websocket" as const, sessionId: "pi-e2e-reasoning-replay" },
+				},
+			]
+		: []),
 ];
 
 const lookup = {

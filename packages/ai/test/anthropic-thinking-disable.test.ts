@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getModel, streamSimple } from "../src/compat.ts";
+import { streamSimple } from "../src/compat.ts";
 import type { Context, Model, SimpleStreamOptions } from "../src/types.ts";
+import { requireLiveModelForApi } from "./live-test-models.ts";
+import { fixtureModel } from "./test-models.ts";
 
 interface AnthropicThinkingPayload {
 	thinking?: { type: string; budget_tokens?: number; display?: string };
@@ -110,50 +112,59 @@ async function runWithoutReasoning(model: Model<"anthropic-messages">): Promise<
 }
 
 describe("Anthropic thinking disable payload", () => {
+	const budgetModel = fixtureModel<"anthropic-messages">({
+		api: "anthropic-messages",
+		provider: "anthropic",
+		id: "claude-budget-test",
+		reasoning: true,
+	});
+	const adaptiveModel = fixtureModel<"anthropic-messages">({
+		api: "anthropic-messages",
+		provider: "anthropic",
+		id: "claude-adaptive-test",
+		reasoning: true,
+		compat: { forceAdaptiveThinking: true },
+		thinkingLevelMap: { off: "off", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
+	});
+	const alwaysOnModel = fixtureModel<"anthropic-messages">({
+		api: "anthropic-messages",
+		provider: "anthropic",
+		id: "claude-always-on-test",
+		reasoning: true,
+		compat: { forceAdaptiveThinking: true },
+		thinkingLevelMap: { off: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
+	});
+
 	it("sends thinking.type=disabled for budget-based reasoning models when thinking is off", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-haiku-4-5"));
+		const payload = await capturePayload(budgetModel);
 
 		expect(payload.thinking).toEqual({ type: "disabled" });
 		expect(payload.output_config).toBeUndefined();
 	});
 
 	it("sends thinking.type=disabled for adaptive reasoning models when thinking is off", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-6"));
+		const payload = await capturePayload(adaptiveModel);
 
 		expect(payload.thinking).toEqual({ type: "disabled" });
 		expect(payload.output_config).toBeUndefined();
 	});
 
-	it("sends thinking.type=disabled for Claude Opus 4.8 when thinking is off", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-8"));
-
-		expect(payload.thinking).toEqual({ type: "disabled" });
-		expect(payload.output_config).toBeUndefined();
-	});
-
-	it("omits thinking.type=disabled for Claude Fable 5 when thinking is off", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-fable-5"));
+	it("omits thinking.type=disabled for always-on adaptive models when thinking is off", async () => {
+		const payload = await capturePayload(alwaysOnModel);
 
 		expect(payload.thinking).toBeUndefined();
 		expect(payload.output_config).toBeUndefined();
 	});
 
-	it("uses adaptive thinking for Claude Opus 4.8 when reasoning is enabled", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-8"), { reasoning: "high" });
+	it("uses adaptive thinking when reasoning is enabled on forceAdaptiveThinking models", async () => {
+		const payload = await capturePayload(adaptiveModel, { reasoning: "high" });
 
 		expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
 		expect(payload.output_config).toEqual({ effort: "high" });
 	});
 
-	it("uses adaptive thinking for Claude Sonnet 5 when reasoning is enabled", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-sonnet-5"), { reasoning: "high" });
-
-		expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
-		expect(payload.output_config).toEqual({ effort: "high" });
-	});
-
-	it("maps xhigh reasoning to effort=xhigh for Claude Opus 4.8", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-opus-4-8"), { reasoning: "xhigh" });
+	it("maps xhigh reasoning to effort=xhigh for xhigh-capable adaptive models", async () => {
+		const payload = await capturePayload(adaptiveModel, { reasoning: "xhigh" });
 
 		expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
 		expect(payload.output_config).toEqual({ effort: "xhigh" });
@@ -162,7 +173,13 @@ describe("Anthropic thinking disable payload", () => {
 
 describe.skipIf(!process.env.ANTHROPIC_API_KEY)("Anthropic thinking disable E2E", () => {
 	it("disables thinking for Claude reasoning models", { retry: 2, timeout: 30000 }, async () => {
-		const result = await runWithoutReasoning(getModel("anthropic", "claude-haiku-4-5"));
+		const model = requireLiveModelForApi(
+			"anthropic",
+			"anthropic-messages",
+			(m) => m.reasoning && m.thinkingLevelMap?.off !== null,
+			"reasoning model supporting thinking off",
+		);
+		const result = await runWithoutReasoning(model);
 
 		expect(result.thinkingEventCount).toBe(0);
 		expect(result.thinkingCharCount).toBe(0);

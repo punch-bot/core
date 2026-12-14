@@ -1,7 +1,8 @@
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
-import { complete, getEnvApiKey, getModel } from "../src/compat.ts";
+import { complete, getEnvApiKey } from "../src/compat.ts";
 import type { AssistantMessage, Context, Message, Tool, ToolCall } from "../src/types.ts";
+import { requireLiveModelForApi } from "./live-test-models.ts";
 
 const testToolSchema = Type.Object({
 	value: Type.Number({ description: "A number to double" }),
@@ -17,7 +18,7 @@ describe.skipIf(!process.env.OPENAI_API_KEY || !process.env.ANTHROPIC_API_KEY)(
 	"OpenAI Responses reasoning replay e2e",
 	() => {
 		it("skips reasoning-only history after an aborted turn", { retry: 2 }, async () => {
-			const model = getModel("openai", "gpt-5.4-mini");
+			const model = requireLiveModelForApi("openai", "openai-responses", (m) => m.reasoning, "reasoning");
 
 			const apiKey = getEnvApiKey("openai");
 			if (!apiKey) {
@@ -89,8 +90,13 @@ describe.skipIf(!process.env.OPENAI_API_KEY || !process.env.ANTHROPIC_API_KEY)(
 			// 5. Without fix: OpenAI returns 400 "function_call without required reasoning item"
 			// 6. With fix: tool calls/results converted to text, conversation continues
 
-			const modelA = getModel("openai", "gpt-5.4-mini");
-			const modelB = getModel("openai", "gpt-5.5");
+			const modelA = requireLiveModelForApi("openai", "openai-responses", (m) => m.reasoning, "reasoning model A");
+			const modelB = requireLiveModelForApi(
+				"openai",
+				"openai-responses",
+				(m) => m.reasoning && m.id !== modelA.id,
+				"distinct reasoning model B",
+			);
 
 			const apiKey = getEnvApiKey("openai");
 			if (!apiKey) {
@@ -188,8 +194,13 @@ describe.skipIf(!process.env.OPENAI_API_KEY || !process.env.ANTHROPIC_API_KEY)(
 			// 4. Tool call ID is Anthropic format (toolu_xxx), no OpenAI pairing history
 			// 5. Should work because foreign IDs have no pairing expectation
 
-			const anthropicModel = getModel("anthropic", "claude-sonnet-4-6");
-			const codexModel = getModel("openai", "gpt-5.5");
+			const anthropicModel = requireLiveModelForApi(
+				"anthropic",
+				"anthropic-messages",
+				(m) => m.reasoning,
+				"reasoning",
+			);
+			const codexModel = requireLiveModelForApi("openai", "openai-responses", (m) => m.reasoning, "reasoning");
 
 			const anthropicApiKey = getEnvApiKey("anthropic");
 			const openaiApiKey = getEnvApiKey("openai");
