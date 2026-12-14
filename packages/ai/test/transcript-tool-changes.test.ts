@@ -1,8 +1,41 @@
 import { Type } from "typebox";
 import { describe, expect, test } from "vitest";
-import { getModel, streamSimple } from "../src/compat.ts";
+import kimiCodingProviderDef from "../catalog/providers/kimi-coding.ts";
+import { streamSimple } from "../src/compat.ts";
 import type { Api, AssistantMessage, Context, Message, Model, SystemMessage, Tool } from "../src/types.ts";
 import { resolveTranscriptTools } from "../src/utils/transcript.ts";
+import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
+
+const syntheticKimiModels = new Map(
+	buildSyntheticCatalog([kimiCodingProviderDef], {
+		"kimi-code-plan-global": {
+			models: {
+				k3: syntheticSourceModel("k3", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+				"k3-256k": syntheticSourceModel("k3-256k", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+				"kimi-for-coding": syntheticSourceModel("kimi-for-coding", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, effort: ["low", "medium", "high"] },
+					},
+				}),
+				"kimi-for-coding-highspeed": syntheticSourceModel("kimi-for-coding-highspeed", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true } },
+				}),
+			},
+		},
+	})["kimi-coding"].chat.map((m) => [m.id, m]),
+);
+const kimiModel = (id: string) => syntheticKimiModels.get(id)!;
 
 class PayloadCaptured extends Error {}
 
@@ -573,7 +606,7 @@ describe("transcript system messages", () => {
 
 	// #10940: Kimi tool messages cannot remove tools, so a removal rewrites the prefix once.
 	test("keeps the Kimi prefix across loads after a removal", async () => {
-		const [beforeRemoval, ...afterRemoval] = await captureToolHistory<KimiPayload>(getModel("kimi-coding", "k3"));
+		const [beforeRemoval, ...afterRemoval] = await captureToolHistory<KimiPayload>(kimiModel("k3"));
 
 		expect(beforeRemoval?.tools?.map((value) => value.function?.name)).toEqual(["base_tool", "drop_tool"]);
 		for (const payload of afterRemoval) {
@@ -590,7 +623,7 @@ describe("transcript system messages", () => {
 
 	// #10720: Kimi Coding uses Chat Completions so K3-style models keep added tools out of the top-level list.
 	test.each(["k3", "k3-256k", "kimi-for-coding"] as const)("anchors additions for Kimi Coding %s", async (modelId) => {
-		const payload = await capturePayload<KimiPayload>(getModel("kimi-coding", modelId), additionContext);
+		const payload = await capturePayload<KimiPayload>(kimiModel(modelId), additionContext);
 
 		expect(payload.tools?.map((value) => value.function?.name)).toEqual(["base_tool"]);
 		expect(payload.messages.find((message) => message.tools)?.tools?.map((value) => value.function?.name)).toEqual([
@@ -600,10 +633,7 @@ describe("transcript system messages", () => {
 
 	// #10720: Kimi Code Highspeed rejects tool-bearing system messages.
 	test("keeps Kimi Coding Highspeed additions in top-level tools", async () => {
-		const payload = await capturePayload<KimiPayload>(
-			getModel("kimi-coding", "kimi-for-coding-highspeed"),
-			additionContext,
-		);
+		const payload = await capturePayload<KimiPayload>(kimiModel("kimi-for-coding-highspeed"), additionContext);
 
 		expect(payload.tools?.map((value) => value.function?.name)).toEqual(["base_tool", "late_tool"]);
 		expect(payload.messages.some((message) => message.tools !== undefined)).toBe(false);

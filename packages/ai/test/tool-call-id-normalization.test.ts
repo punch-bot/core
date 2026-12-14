@@ -12,8 +12,9 @@
 
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
-import { completeSimple, getEnvApiKey, getModel } from "../src/compat.ts";
+import { completeSimple, getEnvApiKey } from "../src/compat.ts";
 import type { AssistantMessage, Message, Tool, ToolResultMessage } from "../src/types.ts";
+import { requireLiveModel, requireLiveModelForApi } from "./live-test-models.ts";
 import { resolveApiKey } from "./oauth.ts";
 
 // Resolve API keys
@@ -45,8 +46,8 @@ describe("Tool Call ID Normalization - Live Handoff", () => {
 	it.skipIf(!copilotToken || !openrouterKey)(
 		"github-copilot -> openrouter should normalize pipe-separated IDs",
 		async () => {
-			const copilotModel = getModel("github-copilot", "gpt-6-luna");
-			const openrouterModel = getModel("openrouter", "openai/gpt-5.5");
+			const copilotModel = requireLiveModelForApi("github-copilot", "openai-responses");
+			const openrouterModel = requireLiveModel("openrouter", { idPrefix: "openai/" });
 
 			// Step 1: Generate tool call with github-copilot
 			const userMessage: Message = {
@@ -115,8 +116,8 @@ describe("Tool Call ID Normalization - Live Handoff", () => {
 	it.skipIf(!copilotToken || !codexToken)(
 		"github-copilot -> openai-codex should normalize pipe-separated IDs",
 		async () => {
-			const copilotModel = getModel("github-copilot", "gpt-6-luna");
-			const codexModel = getModel("openai-codex", "gpt-6.1-sol");
+			const copilotModel = requireLiveModelForApi("github-copilot", "openai-responses");
+			const codexModel = requireLiveModelForApi("openai-codex", "openai-codex-responses");
 
 			// Step 1: Generate tool call with github-copilot
 			const userMessage: Message = {
@@ -239,7 +240,7 @@ describe("Tool Call ID Normalization - Prefilled Context", () => {
 	it.skipIf(!openrouterKey)(
 		"openrouter should handle prefilled context with long pipe-separated IDs",
 		async () => {
-			const model = getModel("openrouter", "openai/gpt-5.5");
+			const model = requireLiveModel("openrouter", { idPrefix: "openai/" });
 			const messages = buildPrefilledMessages();
 
 			const response = await completeSimple(
@@ -265,7 +266,7 @@ describe("Tool Call ID Normalization - Prefilled Context", () => {
 	it.skipIf(!codexToken)(
 		"openai-codex should handle prefilled context with long pipe-separated IDs",
 		async () => {
-			const model = getModel("openai-codex", "gpt-6.1-sol");
+			const model = requireLiveModelForApi("openai-codex", "openai-codex-responses");
 			const messages = buildPrefilledMessages();
 
 			const response = await completeSimple(

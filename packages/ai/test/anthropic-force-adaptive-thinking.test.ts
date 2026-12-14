@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { getModel, streamSimple } from "../src/compat.ts";
+import { streamSimple } from "../src/compat.ts";
 import type { Context, Model, SimpleStreamOptions } from "../src/types.ts";
+import { anthropicFixture } from "./test-models.ts";
 
 interface AnthropicThinkingPayload {
 	thinking?: { type: string; budget_tokens?: number; display?: string };
@@ -82,18 +83,21 @@ describe("Anthropic forceAdaptiveThinking compat override", () => {
 		expect(payload.output_config).toEqual({ effort: "medium" });
 	});
 
-	it("uses adaptive thinking with native xhigh effort for Claude Fable 5", async () => {
-		const payload = await capturePayload(getModel("anthropic", "claude-fable-5"), { reasoning: "xhigh" });
+	it("uses adaptive thinking with native xhigh effort when forceAdaptiveThinking is enabled", async () => {
+		const model = anthropicFixture({
+			compat: { forceAdaptiveThinking: true },
+			thinkingLevelMap: { off: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },
+		});
+		const payload = await capturePayload(model, { reasoning: "xhigh" });
 
 		expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
 		expect(payload.output_config).toEqual({ effort: "xhigh" });
 	});
 
-	it("allows built-in adaptive models to opt out with compat.forceAdaptiveThinking false", async () => {
-		const model: Model<"anthropic-messages"> = {
-			...getModel("anthropic", "claude-opus-4-8"),
+	it("allows adaptive models to opt out with compat.forceAdaptiveThinking false", async () => {
+		const model: Model<"anthropic-messages"> = anthropicFixture({
 			compat: { forceAdaptiveThinking: false },
-		};
+		});
 		const payload = await capturePayload(model, { reasoning: "medium" });
 
 		expect(payload.thinking?.type).toBe("enabled");

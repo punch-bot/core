@@ -1,7 +1,64 @@
 import { describe, expect, it, vi } from "vitest";
+import githubCopilotProviderDef from "../catalog/providers/github-copilot.ts";
 import { stream as streamAnthropic } from "../src/api/anthropic-messages.ts";
-import { getModel, normalizeContext } from "../src/compat.ts";
+import { normalizeContext } from "../src/compat.ts";
 import { getSupportedThinkingLevels } from "../src/models.ts";
+import type { Model } from "../src/types.ts";
+import { buildSyntheticCatalog, syntheticSourceModel } from "./test-models.ts";
+
+const copilotAnthropicModels = new Map(
+	buildSyntheticCatalog([githubCopilotProviderDef], {
+		anthropic: {
+			models: {
+				"claude-opus-5-5": syntheticSourceModel("claude-opus-5-5", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, toggle: false, effort: ["low", "medium", "high", "xhigh", "max"] },
+					},
+				}),
+				"claude-sonnet-5-5": syntheticSourceModel("claude-sonnet-5-5", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, toggle: false, effort: ["low", "medium", "high", "xhigh", "max"] },
+					},
+				}),
+			},
+		},
+		"github-copilot": {
+			models: {
+				"claude-opus-4.8": syntheticSourceModel("claude-opus-4.8", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, toggle: true, effort: ["low", "medium", "high", "xhigh", "max"] },
+					},
+					limit: { context: 1_000_000, output: 128_000 },
+				}),
+				"claude-opus-5.5": syntheticSourceModel("claude-opus-5.5", {
+					canonical_id: "anthropic/claude-opus-5-5",
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, toggle: false, effort: ["low", "medium", "high", "xhigh", "max"] },
+					},
+					limit: { context: 1_000_000, output: 128_000 },
+				}),
+				"claude-sonnet-4.6": syntheticSourceModel("claude-sonnet-4.6", {
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, toggle: true, effort: ["low", "medium", "high", "max"] },
+					},
+				}),
+				"claude-sonnet-5.5": syntheticSourceModel("claude-sonnet-5.5", {
+					canonical_id: "anthropic/claude-sonnet-5-5",
+					capabilities: {
+						tools: { supported: true },
+						reasoning: { supported: true, toggle: false, effort: ["low", "medium", "high", "xhigh", "max"] },
+					},
+				}),
+			},
+		},
+	})["github-copilot"].chat.map((m) => [m.id, m as Model<"anthropic-messages">]),
+);
+const copilotModel = (id: string) => copilotAnthropicModels.get(id)!;
 
 const mockState = vi.hoisted(() => ({
 	constructorOpts: undefined as Record<string, unknown> | undefined,
@@ -57,19 +114,19 @@ describe("Copilot Claude via Anthropic Messages", () => {
 	});
 
 	it("applies Copilot-specific adaptive thinking effort overrides", () => {
-		const opus48 = getModel("github-copilot", "claude-opus-4.8");
+		const opus48 = copilotModel("claude-opus-4.8");
 		expect(opus48.api).toBe("anthropic-messages");
 		expect(opus48.contextWindow).toBe(1000000);
 		expect(opus48.thinkingLevelMap).toMatchObject({ minimal: "low", xhigh: "xhigh", max: "max" });
 		expect(getSupportedThinkingLevels(opus48)).toContain("xhigh");
 		expect(getSupportedThinkingLevels(opus48)).toContain("max");
 
-		const opus55 = getModel("github-copilot", "claude-opus-5.5");
+		const opus55 = copilotModel("claude-opus-5.5");
 		expect(opus55.api).toBe("anthropic-messages");
 		expect(opus55.contextWindow).toBe(1000000);
 		expect(getSupportedThinkingLevels(opus55)).toEqual(["low", "medium", "high", "xhigh", "max"]);
 
-		const sonnet46 = getModel("github-copilot", "claude-sonnet-4.6");
+		const sonnet46 = copilotModel("claude-sonnet-4.6");
 		expect(sonnet46.thinkingLevelMap).toMatchObject({ minimal: "low", max: "max" });
 		expect(getSupportedThinkingLevels(sonnet46)).toContain("max");
 		expect(getSupportedThinkingLevels(sonnet46)).not.toContain("xhigh");
@@ -77,12 +134,12 @@ describe("Copilot Claude via Anthropic Messages", () => {
 
 	// Copilot rejects `thinking: {type: "disabled"}` on Sonnet 5.5 (#12429).
 	it("does not offer thinking off on Claude Sonnet 5.5", () => {
-		const sonnet55 = getModel("github-copilot", "claude-sonnet-5.5");
+		const sonnet55 = copilotModel("claude-sonnet-5.5");
 		expect(getSupportedThinkingLevels(sonnet55)).not.toContain("off");
 	});
 
 	it("uses Bearer auth, Copilot headers, and valid Anthropic Messages payload", async () => {
-		const model = getModel("github-copilot", "claude-sonnet-4.6");
+		const model = copilotModel("claude-sonnet-4.6");
 		expect(model.api).toBe("anthropic-messages");
 
 		const s = streamAnthropic(model, context, { apiKey: "tid_copilot_session_test_token" });
@@ -116,7 +173,7 @@ describe("Copilot Claude via Anthropic Messages", () => {
 	});
 
 	it("omits interleaved-thinking beta for adaptive-thinking models", async () => {
-		const model = getModel("github-copilot", "claude-sonnet-4.6");
+		const model = copilotModel("claude-sonnet-4.6");
 		const s = streamAnthropic(model, context, {
 			apiKey: "tid_copilot_session_test_token",
 			interleavedThinking: true,

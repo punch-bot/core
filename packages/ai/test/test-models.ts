@@ -1,7 +1,7 @@
 import { buildCatalog, type ProviderCatalog } from "../catalog/build.ts";
 import type { ProviderDefinition } from "../catalog/define.ts";
 import type { CatalogSources } from "../catalog/sources/index.ts";
-import type { ModelsDevV2Catalog } from "../catalog/sources/models-dev.ts";
+import type { ModelsDevV2Catalog, ModelsDevV2Model } from "../catalog/sources/models-dev.ts";
 import { CLOUDFLARE_AI_GATEWAY_COMPAT_BASE_URL } from "../src/api/cloudflare.ts";
 import type { Api, Model } from "../src/types.ts";
 
@@ -199,6 +199,20 @@ export function syntheticCatalogSources(
 		aiGateway: { chat: [], images: [], classifiers: [] },
 		nvidiaModelIds: new Map(),
 		radius: { chat: [], images: [], classifiers: [] },
+		...overrides,
+	};
+}
+
+/** Build a synthetic models.dev v2 chat model entry for local catalog unit tests. */
+export function syntheticSourceModel(id: string, overrides: Partial<ModelsDevV2Model> = {}): ModelsDevV2Model {
+	return {
+		id,
+		type: "chat",
+		name: id,
+		modalities: { input: ["text"], output: ["text"] },
+		capabilities: { tools: { supported: true }, reasoning: { supported: true } },
+		limit: { context: 200_000, output: 16_384 },
+		api: {},
 		...overrides,
 	};
 }
