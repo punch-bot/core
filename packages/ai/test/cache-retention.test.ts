@@ -1,10 +1,63 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import cerebrasProviderDef from "../catalog/providers/cerebras.ts";
+import openaiProviderDef from "../catalog/providers/openai.ts";
+import opencodeProviderDef from "../catalog/providers/opencode.ts";
 import { stream as streamAnthropic } from "../src/api/anthropic-messages.ts";
 import { stream as streamOpenAICompletions } from "../src/api/openai-completions.ts";
 import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
-import { getModel, normalizeContext, stream } from "../src/compat.ts";
-import { MODELS } from "../src/models.generated.ts";
+import { normalizeContext, stream } from "../src/compat.ts";
 import type { Model } from "../src/types.ts";
+import {
+	anthropicFixture,
+	buildSyntheticCatalog,
+	openaiResponsesFixture,
+	syntheticSourceModel,
+} from "./test-models.ts";
+
+const openaiResponsesApi = { responses: { base_url: "https://api.openai.com/v1" } };
+const opencodeChatApi = { "chat-completions": { base_url: "https://opencode.ai/zen/v1" } };
+
+const cacheCatalog = buildSyntheticCatalog([openaiProviderDef, opencodeProviderDef, cerebrasProviderDef], {
+	openai: {
+		models: {
+			"gpt-4o-mini": syntheticSourceModel("gpt-4o-mini", {
+				capabilities: { tools: { supported: true }, reasoning: { supported: false } },
+				api: openaiResponsesApi,
+			}),
+			"gpt-5.6-luna": syntheticSourceModel("gpt-5.6-luna", { api: openaiResponsesApi }),
+			"gpt-5.6-sol": syntheticSourceModel("gpt-5.6-sol", { api: openaiResponsesApi }),
+			"gpt-5.6-terra": syntheticSourceModel("gpt-5.6-terra", { api: openaiResponsesApi }),
+			"gpt-6-astra": syntheticSourceModel("gpt-6-astra", { api: openaiResponsesApi }),
+			"gpt-6-luna": syntheticSourceModel("gpt-6-luna", { api: openaiResponsesApi }),
+			"gpt-6-sol": syntheticSourceModel("gpt-6-sol", { api: openaiResponsesApi }),
+			"gpt-6.1-terra": syntheticSourceModel("gpt-6.1-terra", { api: openaiResponsesApi }),
+			"gpt-6.2-astra": syntheticSourceModel("gpt-6.2-astra", { api: openaiResponsesApi }),
+			"gpt-6.2-sol": syntheticSourceModel("gpt-6.2-sol", { api: openaiResponsesApi }),
+			"gpt-6.3-astra": syntheticSourceModel("gpt-6.3-astra", { api: openaiResponsesApi }),
+		},
+	},
+	opencode: {
+		models: {
+			"deepseek-v4-pro": syntheticSourceModel("deepseek-v4-pro", { api: opencodeChatApi }),
+			"minimax-m2.7": syntheticSourceModel("minimax-m2.7", { api: opencodeChatApi }),
+		},
+	},
+	cerebras: {
+		models: {
+			"gpt-oss-120b": syntheticSourceModel("gpt-oss-120b"),
+			"qwen-3.8-27b": syntheticSourceModel("qwen-3.8-27b"),
+		},
+	},
+});
+
+function getCatalogModel<TApi extends "openai-responses" | "openai-completions">(
+	provider: "openai" | "opencode" | "cerebras",
+	id: string,
+): Model<TApi> {
+	const model = cacheCatalog[provider].chat.find((m) => m.id === id);
+	if (!model) throw new Error(`Missing synthetic model ${provider}/${id}`);
+	return model as Model<TApi>;
+}
 
 class PayloadCaptured extends Error {
 	constructor() {
@@ -53,7 +106,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 		it.skipIf(!process.env.ANTHROPIC_API_KEY)(
 			"should use default cache TTL (no ttl field) when PI_CACHE_RETENTION is not set",
 			async () => {
-				const model = getModel("anthropic", "claude-haiku-4-5");
+				const model = anthropicFixture();
 				let capturedPayload: any = null;
 
 				const s = stream(model, context, {
@@ -76,7 +129,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 
 		it.skipIf(!process.env.ANTHROPIC_API_KEY)("should use 1h cache TTL when PI_CACHE_RETENTION=long", async () => {
 			process.env.PI_CACHE_RETENTION = "long";
-			const model = getModel("anthropic", "claude-haiku-4-5");
+			const model = anthropicFixture();
 			let capturedPayload: any = null;
 
 			const s = stream(model, context, {
@@ -100,7 +153,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 			process.env.PI_CACHE_RETENTION = "long";
 
 			// Create a model with a different baseUrl (simulating a proxy)
-			const baseModel = getModel("anthropic", "claude-haiku-4-5");
+			const baseModel = anthropicFixture();
 			const proxyModel = {
 				...baseModel,
 				baseUrl: "https://my-proxy.example.com/v1",
@@ -136,7 +189,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 		});
 
 		it("should omit ttl when supportsLongCacheRetention is false", async () => {
-			const baseModel = getModel("anthropic", "claude-haiku-4-5");
+			const baseModel = anthropicFixture();
 			const proxyModel = {
 				...baseModel,
 				baseUrl: "https://my-proxy.example.com/v1",
@@ -165,7 +218,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 		});
 
 		it("should omit cache_control when cacheRetention is none", async () => {
-			const baseModel = getModel("anthropic", "claude-haiku-4-5");
+			const baseModel = anthropicFixture();
 			let capturedPayload: any = null;
 
 			try {
@@ -189,7 +242,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 		});
 
 		it("should add cache_control to string user messages", async () => {
-			const baseModel = getModel("anthropic", "claude-haiku-4-5");
+			const baseModel = anthropicFixture();
 			let capturedPayload: any = null;
 
 			try {
@@ -215,7 +268,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 		});
 
 		it("should set 1h cache TTL when cacheRetention is long", async () => {
-			const baseModel = getModel("anthropic", "claude-haiku-4-5");
+			const baseModel = anthropicFixture();
 			let capturedPayload: any = null;
 
 			try {
@@ -252,13 +305,13 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 			"gpt-6.2-sol",
 			"gpt-6.3-astra",
 		] as const)("does not enable cache warming from the documented TTL alone for %s", (modelId) => {
-			expect(getModel("openai", modelId).promptCache).toBeUndefined();
+			expect(getCatalogModel<"openai-responses">("openai", modelId).promptCache).toBeUndefined();
 		});
 
 		it.skipIf(!process.env.OPENAI_API_KEY)(
 			"should not set prompt_cache_retention when PI_CACHE_RETENTION is not set",
 			async () => {
-				const model = getModel("openai", "gpt-4o-mini");
+				const model = openaiResponsesFixture();
 				let capturedPayload: any = null;
 
 				const s = stream(model, context, {
@@ -281,7 +334,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 			"should set prompt_cache_retention to 24h when PI_CACHE_RETENTION=long",
 			async () => {
 				process.env.PI_CACHE_RETENTION = "long";
-				const model = getModel("openai", "gpt-4o-mini");
+				const model = openaiResponsesFixture();
 				let capturedPayload: any = null;
 
 				const s = stream(model, context, {
@@ -304,7 +357,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 			process.env.PI_CACHE_RETENTION = "long";
 
 			// Create a model with a different baseUrl (simulating a proxy)
-			const baseModel = getModel("openai", "gpt-4o-mini");
+			const baseModel = openaiResponsesFixture();
 			const proxyModel = {
 				...baseModel,
 				baseUrl: "https://my-proxy.example.com/v1",
@@ -334,7 +387,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 
 		it("should omit prompt_cache_retention when supportsLongCacheRetention is false", async () => {
 			const model = {
-				...getModel("openai", "gpt-4o-mini"),
+				...openaiResponsesFixture(),
 				compat: { supportsLongCacheRetention: false },
 			};
 			let capturedPayload: any = null;
@@ -361,7 +414,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 		});
 
 		it("should omit prompt_cache_key and disable implicit writes when cacheRetention is none", async () => {
-			const model = getModel("openai", "gpt-5.6-sol");
+			const model = getCatalogModel<"openai-responses">("openai", "gpt-5.6-sol");
 			let capturedPayload: OpenAIResponsesCachePayload | undefined;
 
 			try {
@@ -388,7 +441,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 		});
 
 		it("should omit prompt_cache_options for models that reject it", async () => {
-			const model = getModel("openai", "gpt-4o-mini");
+			const model = getCatalogModel<"openai-responses">("openai", "gpt-4o-mini");
 			let capturedPayload: OpenAIResponsesCachePayload | undefined;
 
 			try {
@@ -419,7 +472,7 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 			["gpt-6-sol", undefined, { ttl: "30m" }],
 			["gpt-6-luna", undefined, { ttl: "30m" }],
 		] as const)("should use the supported long cache field for %s", async (modelId, retention, cacheOptions) => {
-			const model = getModel("openai", modelId);
+			const model = getCatalogModel<"openai-responses">("openai", modelId);
 			let capturedPayload: OpenAIResponsesCachePayload | undefined;
 
 			try {
@@ -512,99 +565,99 @@ describe("Cache Retention (PI_CACHE_RETENTION)", () => {
 			expect(capturedPayload.prompt_cache_retention).toBeUndefined();
 		});
 
-		it.each([MODELS.opencode["deepseek-v4-pro"], MODELS.opencode["minimax-m2.7"]] as const)(
-			"should omit long cache retention for $provider/$id",
-			async (metadata) => {
-				const model = metadata as Model<"openai-completions">;
-				let capturedPayload: OpenAICompletionsCachePayload | undefined;
+		it.each([
+			getCatalogModel<"openai-completions">("opencode", "deepseek-v4-pro"),
+			getCatalogModel<"openai-completions">("opencode", "minimax-m2.7"),
+		] as const)("should omit long cache retention for $provider/$id", async (metadata) => {
+			const model = metadata as Model<"openai-completions">;
+			let capturedPayload: OpenAICompletionsCachePayload | undefined;
 
-				try {
-					const s = streamOpenAICompletions(model, context, {
-						apiKey: "fake-key",
-						cacheRetention: "long",
-						sessionId: "session-opencode-long-cache-unsupported",
-						onPayload: stopAfterPayload<OpenAICompletionsCachePayload>((payload) => {
-							capturedPayload = payload;
-						}),
-					});
+			try {
+				const s = streamOpenAICompletions(model, context, {
+					apiKey: "fake-key",
+					cacheRetention: "long",
+					sessionId: "session-opencode-long-cache-unsupported",
+					onPayload: stopAfterPayload<OpenAICompletionsCachePayload>((payload) => {
+						capturedPayload = payload;
+					}),
+				});
 
-					for await (const event of s) {
-						if (event.type === "error") break;
-					}
-				} catch {
-					// Expected to fail
+				for await (const event of s) {
+					if (event.type === "error") break;
 				}
+			} catch {
+				// Expected to fail
+			}
 
-				expect(model.compat?.supportsLongCacheRetention).toBe(false);
-				expect(capturedPayload).toBeDefined();
-				expect(capturedPayload?.prompt_cache_key).toBeUndefined();
-				expect(capturedPayload?.prompt_cache_retention).toBeUndefined();
-			},
-		);
+			expect(model.compat?.supportsLongCacheRetention).toBe(false);
+			expect(capturedPayload).toBeDefined();
+			expect(capturedPayload?.prompt_cache_key).toBeUndefined();
+			expect(capturedPayload?.prompt_cache_retention).toBeUndefined();
+		});
 
-		it.each([MODELS.cerebras["gpt-oss-120b"], MODELS.cerebras["qwen-3.8-27b"]] as const)(
-			"should omit strict field on tools for cerebras/$id",
-			async (metadata) => {
-				const model = metadata as Model<"openai-completions">;
+		it.each([
+			getCatalogModel<"openai-completions">("cerebras", "gpt-oss-120b"),
+			getCatalogModel<"openai-completions">("cerebras", "qwen-3.8-27b"),
+		] as const)("should omit strict field on tools for cerebras/$id", async (metadata) => {
+			const model = metadata as Model<"openai-completions">;
 
-				const contextWithTools = {
-					messages: [
-						{
-							role: "system" as const,
-							content: "test",
-							toolsAdded: [
-								{
-									name: "t1",
-									description: "strict tool",
-									parameters: {
-										type: "object" as const,
-										properties: { x: { type: "string" } },
-										required: ["x"],
-									},
-									constrainedSampling: { type: "json_schema" as const },
+			const contextWithTools = {
+				messages: [
+					{
+						role: "system" as const,
+						content: "test",
+						toolsAdded: [
+							{
+								name: "t1",
+								description: "strict tool",
+								parameters: {
+									type: "object" as const,
+									properties: { x: { type: "string" } },
+									required: ["x"],
 								},
-								{
-									name: "t2",
-									description: "non-strict tool",
-									parameters: {
-										type: "object" as const,
-										properties: { y: { type: "string" } },
-										required: ["y"],
-									},
+								constrainedSampling: { type: "json_schema" as const },
+							},
+							{
+								name: "t2",
+								description: "non-strict tool",
+								parameters: {
+									type: "object" as const,
+									properties: { y: { type: "string" } },
+									required: ["y"],
 								},
-							],
-							timestamp: 0,
-						},
-						{ role: "user" as const, content: "hello", timestamp: 1 },
-					],
-				};
+							},
+						],
+						timestamp: 0,
+					},
+					{ role: "user" as const, content: "hello", timestamp: 1 },
+				],
+			};
 
-				let capturedPayload: any;
+			let capturedPayload: any;
 
-				try {
-					const s = streamOpenAICompletions(model, contextWithTools as any, {
-						apiKey: "fake-key",
-						sessionId: "test",
-						onPayload: stopAfterPayload((payload: any) => {
-							capturedPayload = payload;
-						}),
-					});
+			try {
+				const s = streamOpenAICompletions(model, contextWithTools as any, {
+					apiKey: "fake-key",
+					sessionId: "test",
+					onPayload: stopAfterPayload((payload: any) => {
+						capturedPayload = payload;
+					}),
+				});
 
-					for await (const event of s) {
-						if (event.type === "error") break;
-					}
-				} catch {
-					// Expected to fail
+				for await (const event of s) {
+					if (event.type === "error") break;
 				}
+			} catch {
+				// Expected to fail
+			}
 
-				expect(model.compat?.supportsStrictMode).toBeUndefined();
-				expect(capturedPayload).toBeDefined();
-				const tools = capturedPayload?.tools as any[] | undefined;
-				expect(tools).toBeDefined();
-				for (const tool of tools!) {
-					expect(tool.function).not.toHaveProperty("strict");
-				}
-			},
-		);
+			expect(model.compat?.supportsStrictMode).toBeUndefined();
+			expect(capturedPayload).toBeDefined();
+			const tools = capturedPayload?.tools as any[] | undefined;
+			expect(tools).toBeDefined();
+			for (const tool of tools!) {
+				expect(tool.function).not.toHaveProperty("strict");
+			}
+		});
 	});
 });
