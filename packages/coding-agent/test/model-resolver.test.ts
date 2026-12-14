@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent } from "@punch-bot/agent";
 import type { Api, Model } from "@punch-bot/ai";
-import { getModel, streamSimple } from "@punch-bot/ai/compat";
+import { streamSimple } from "@punch-bot/ai/compat";
 import { getBuiltinModels, getBuiltinProviders } from "@punch-bot/ai/providers/all";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AgentSession } from "../src/core/agent-session.ts";
@@ -20,6 +20,7 @@ import {
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createInMemoryModelRegistry, createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import { anthropicTestModel } from "./test-models.ts";
 import { createTestResourceLoader } from "./utilities.ts";
 
 // Mock models for testing
@@ -829,8 +830,8 @@ describe("default model selection", () => {
 
 	describe("persisted default model scoping", () => {
 		const tempDirs: string[] = [];
-		const sonnet = getModel("anthropic", "claude-sonnet-4-6")!;
-		const opus = getModel("anthropic", "claude-opus-4-8")!;
+		const sonnet = anthropicTestModel("claude-test-sonnet");
+		const opus = anthropicTestModel("claude-test-opus");
 
 		afterEach(() => {
 			for (const dir of tempDirs.splice(0)) {

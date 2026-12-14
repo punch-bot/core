@@ -10,7 +10,6 @@ import {
 	normalizeContext,
 	type Usage,
 } from "@punch-bot/ai";
-import { getBuiltinModel } from "@punch-bot/ai/providers/all";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import {
@@ -29,19 +28,25 @@ import type { ExtensionFactory } from "../src/core/extensions/types.ts";
 import { type SessionEntry, SessionManager, type UsageEntry } from "../src/core/session-manager.ts";
 import type { CacheWarmingMode } from "../src/core/settings-manager.ts";
 import { createInMemoryModelRegistry } from "./model-runtime-test-utils.ts";
+import { anthropicTestModel, fixtureModel } from "./test-models.ts";
 
-const adaptiveModel: Model<Api> = {
-	...getBuiltinModel("anthropic", "claude-opus-4-6"),
+const adaptiveModel: Model<Api> = anthropicTestModel("claude-adaptive-test", {
+	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+	compat: { forceAdaptiveThinking: true },
 	promptCache: { short: 300, long: 3600 },
-};
-const budgetModel: Model<Api> = {
-	...getBuiltinModel("anthropic", "claude-haiku-4-5"),
+});
+const budgetModel: Model<Api> = anthropicTestModel("claude-budget-test", {
 	promptCache: { short: 300, long: 3600 },
-};
-const openaiModel: Model<Api> = {
-	...getBuiltinModel("openai", "gpt-5.4"),
+});
+const openaiModel: Model<Api> = fixtureModel<"openai-responses">({
+	api: "openai-responses",
+	provider: "openai",
+	id: "gpt-test",
+	reasoning: true,
+	contextWindow: 400_000,
+	maxTokens: 128_000,
 	promptCache: { short: 300, long: 86_400 },
-};
+});
 const unknownModel: Model<Api> = { ...adaptiveModel, promptCache: undefined };
 
 const warmUsage: Usage = {

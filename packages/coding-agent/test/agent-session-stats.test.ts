@@ -1,11 +1,5 @@
 import { Agent } from "@punch-bot/agent";
-import {
-	type AssistantMessage,
-	getModel,
-	streamSimple,
-	type ToolResultMessage,
-	type Usage,
-} from "@punch-bot/ai/compat";
+import { type AssistantMessage, streamSimple, type ToolResultMessage, type Usage } from "@punch-bot/ai/compat";
 import { describe, expect, it } from "vitest";
 import { AgentSession } from "../src/core/agent-session.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
@@ -13,9 +7,10 @@ import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { getUsageCostBreakdown } from "../src/core/usage-totals.ts";
 import { createInMemoryModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import { anthropicTestModel } from "./test-models.ts";
 import { createTestResourceLoader } from "./utilities.ts";
 
-const model = getModel("anthropic", "claude-sonnet-4-6")!;
+const model = anthropicTestModel();
 
 function createUsage(totalTokens: number): Usage {
 	return {

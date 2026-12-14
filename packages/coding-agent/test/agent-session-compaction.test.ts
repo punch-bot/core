@@ -1,4 +1,5 @@
 import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import { requireBuiltinModel } from "./test-models.ts";
 /**
  * E2E tests for AgentSession compaction behavior.
  *
@@ -12,7 +13,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent } from "@punch-bot/agent";
-import { getModel, streamSimple } from "@punch-bot/ai/compat";
+import { streamSimple } from "@punch-bot/ai/compat";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentSession, type AgentSessionEvent } from "../src/core/agent-session.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
@@ -46,7 +47,7 @@ describe.skipIf(!API_KEY)("AgentSession compaction e2e", () => {
 	});
 
 	async function createSession(inMemory = false) {
-		const model = getModel("anthropic", "claude-sonnet-4-6")!;
+		const model = requireBuiltinModel("anthropic");
 		const agent = new Agent({
 			getApiKey: () => API_KEY,
 			streamFn: streamSimple,

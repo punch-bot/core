@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { requireBuiltinModel } from "./test-models.ts";
+
 /**
  * Manual SDK probe for OpenAI Codex prompt caching through the tool loop.
  *
@@ -13,14 +15,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { normalizeContext } from "@punch-bot/ai";
-import {
-	type Api,
-	type AssistantMessage,
-	type AssistantMessageEventStream,
-	type Context,
-	getModel,
-	type Model,
-	type SimpleStreamOptions,
+import type {
+	Api,
+	AssistantMessage,
+	AssistantMessageEventStream,
+	Context,
+	Model,
+	SimpleStreamOptions,
 } from "@punch-bot/ai/compat";
 import { Type } from "typebox";
 import {
@@ -281,10 +282,11 @@ async function main(): Promise<void> {
 	const authStorage = AuthStorage.create();
 	const modelRegistry = await createModelRegistry(authStorage);
 
-	const model = getModel("openai-codex", "gpt-6.1-sol");
-	if (!model) {
-		throw new Error("Model openai-codex/gpt-6.1-sol not found");
-	}
+	const model = requireBuiltinModel(
+		"openai-codex",
+		(m) => m.api === "openai-codex-responses",
+		"openai-codex-responses",
+	);
 	const baseModel = { ...model, maxTokens: args.maxTokens };
 	const streamSimpleOpenAICodexResponsesForRegistry = (
 		registryModel: Model<Api>,

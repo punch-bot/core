@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getModel } from "@punch-bot/ai/compat";
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
@@ -9,6 +8,7 @@ import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createBashTool } from "../src/core/tools/bash.ts";
+import { anthropicTestModel } from "./test-models.ts";
 
 describe("AgentSession dynamic tool registration", () => {
 	let tempDir: string;
@@ -61,7 +61,7 @@ describe("AgentSession dynamic tool registration", () => {
 		});
 		await resourceLoader.reload();
 
-		const model = getModel("anthropic", "claude-sonnet-4-6")!;
+		const model = anthropicTestModel();
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir,
@@ -128,7 +128,7 @@ describe("AgentSession dynamic tool registration", () => {
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir,
-			model: getModel("anthropic", "claude-sonnet-4-6")!,
+			model: anthropicTestModel(),
 			settingsManager,
 			sessionManager,
 			resourceLoader,
@@ -178,7 +178,7 @@ describe("AgentSession dynamic tool registration", () => {
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir,
-			model: getModel("anthropic", "claude-sonnet-4-6")!,
+			model: anthropicTestModel(),
 			settingsManager,
 			sessionManager,
 			resourceLoader,
@@ -238,7 +238,7 @@ describe("AgentSession dynamic tool registration", () => {
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir,
-			model: getModel("anthropic", "claude-sonnet-4-6")!,
+			model: anthropicTestModel(),
 			settingsManager,
 			sessionManager,
 			resourceLoader,

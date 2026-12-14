@@ -1,4 +1,5 @@
 import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import { requireBuiltinModel } from "./test-models.ts";
 /**
  * Shared test utilities for coding-agent tests.
  */
@@ -8,7 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Agent } from "@punch-bot/agent";
 import type { OAuthCredentials } from "@punch-bot/ai";
-import { getModel, streamSimple } from "@punch-bot/ai/compat";
+import { streamSimple } from "@punch-bot/ai/compat";
 import { builtinProviders } from "@punch-bot/ai/providers/all";
 import { AgentSession } from "../src/core/agent-session.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
@@ -255,7 +256,7 @@ export async function createTestSession(options: TestSessionOptions = {}): Promi
 	const tempDir = join(tmpdir(), `pi-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 	mkdirSync(tempDir, { recursive: true });
 
-	const model = getModel("anthropic", "claude-sonnet-4-6")!;
+	const model = requireBuiltinModel("anthropic");
 	const agent = new Agent({
 		getApiKey: () => API_KEY,
 		initialState: {

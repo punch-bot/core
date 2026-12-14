@@ -3,7 +3,7 @@ import {
 	type AssistantMessage,
 	createAssistantMessageEventStream,
 	getCurrentSystemMessage,
-	getModel,
+	type Model,
 	toToolDeclaration,
 	type UserMessage,
 } from "@punch-bot/ai/compat";
@@ -126,7 +126,18 @@ describe("Agent", () => {
 	});
 
 	it("should create an agent instance with custom initial state", () => {
-		const customModel = getModel("openai", "gpt-4o-mini");
+		const customModel: Model<"openai-responses"> = {
+			id: "test-openai-model",
+			name: "Test OpenAI Model",
+			api: "openai-responses",
+			provider: "openai",
+			baseUrl: "https://api.openai.com/v1",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 128_000,
+			maxTokens: 16_384,
+		};
 		const agent = new Agent({
 			streamFn: unusedStreamFunction,
 			initialState: {
@@ -615,7 +626,18 @@ describe("Agent", () => {
 		const agent = new Agent({ streamFn: unusedStreamFunction });
 
 		// Test setModel
-		const newModel = getModel("google", "gemini-2.5-flash");
+		const newModel: Model<"google-generative-ai"> = {
+			id: "test-google-model",
+			name: "Test Google Model",
+			api: "google-generative-ai",
+			provider: "google",
+			baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 128_000,
+			maxTokens: 16_384,
+		};
 		agent.state.model = newModel;
 		expect(agent.state.model).toBe(newModel);
 

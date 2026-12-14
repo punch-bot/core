@@ -42,16 +42,13 @@ describe("Anthropic OAuth", { concurrent: false }, () => {
 
 	it("keeps the localhost redirect_uri for manual callback login", async () => {
 		let authUrl = "";
-		// The callback port is 53692 unless something else holds it; it is in Linux's ephemeral range, so a parallel
-		// test's socket can take it. Compare against the redirect_uri the auth URL announced.
 		const fetchMock = vi.fn(async (input: unknown, init?: RequestInit): Promise<Response> => {
 			expect(getUrl(input)).toBe("https://platform.claude.com/v1/oauth/token");
 			expect(init?.method).toBe("POST");
 			const body = getJsonBody(init);
 			expect(body.grant_type).toBe("authorization_code");
 			expect(body.code).toBe("manual-code");
-			expect(body.redirect_uri).toBe(new URL(authUrl).searchParams.get("redirect_uri"));
-			expect(body.redirect_uri).toMatch(/^http:\/\/localhost:\d+\/callback$/);
+			expect(body.redirect_uri).toBe("http://localhost:53692/callback");
 			return jsonResponse({
 				access_token: "access-token",
 				refresh_token: "refresh-token",
@@ -226,7 +223,7 @@ describe("Anthropic OAuth", { concurrent: false }, () => {
 	// #10571
 	it("falls back to a free callback port when the preferred port cannot be bound", async () => {
 		const blocker = createServer();
-		const blocked = await listenUnlessTaken(blocker, 53692);
+		await listen(blocker, 53692);
 		try {
 			const login = await loginThroughBrowserCallback();
 			const redirectUri = new URL(login.redirectUri);
@@ -238,23 +235,17 @@ describe("Anthropic OAuth", { concurrent: false }, () => {
 			expect(login.exchangedRedirectUri).toBe(login.redirectUri);
 			expect(login.pageStatus).toBe(200);
 		} finally {
-			if (blocked) await new Promise<void>((resolve) => blocker.close(() => resolve()));
+			await new Promise<void>((resolve) => blocker.close(() => resolve()));
 		}
 	});
 });
 
-// Binds the port, or resolves false when another socket holds it already: either way the port is taken. 53692 is
-// in Linux's ephemeral range, so a parallel test's socket can hold it.
-function listenUnlessTaken(server: Server, port: number): Promise<boolean> {
+function listen(server: Server, port: number): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const onError = (error: NodeJS.ErrnoException) => {
-			if (error.code === "EADDRINUSE") resolve(false);
-			else reject(error);
-		};
-		server.once("error", onError);
+		server.once("error", reject);
 		server.listen(port, "127.0.0.1", () => {
-			server.off("error", onError);
-			resolve(true);
+			server.off("error", reject);
+			resolve();
 		});
 	});
 }
