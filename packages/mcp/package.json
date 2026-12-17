@@ -1,6 +1,6 @@
 {
 	"name": "@punch-bot/mcp",
-	"version": "1.10.0",
+	"version": "1.10.1",
 	"description": "Standalone Model Context Protocol client for pi and other applications",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -56,7 +56,7 @@
 		"node": ">=22.19.0"
 	},
 	"dependencies": {
-		"@punch-bot/schema": "1.10.0",
+		"@punch-bot/schema": "1.10.1",
 		"cross-spawn": "7.1.2"
 	},
 	"devDependencies": {
