@@ -8,12 +8,12 @@ import {
 	getAttributionHeaders,
 	type Model,
 	normalizeContext,
-	PI_ATTRIBUTION,
 	type SimpleStreamOptions,
 } from "@punch-bot/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { VERSION } from "../src/config.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
+import { PUNCH_ATTRIBUTION } from "../src/core/client-identity.ts";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
@@ -127,19 +127,19 @@ describe("createAgentSession client identity", () => {
 		}
 	}
 
-	it("identifies pi with the short User-Agent and attribution as a CLI agent", async () => {
+	it("identifies Punch with the short User-Agent and attribution as an agent framework", async () => {
 		const model = createModel("openrouter", "https://openrouter.ai/api/v1");
 		const options = await captureOptions(model);
 
 		expect(options?.identity).toEqual({
 			userAgent: "short",
 			version: VERSION,
-			attribution: PI_ATTRIBUTION,
+			attribution: PUNCH_ATTRIBUTION,
 		});
 		expect(getAttributionHeaders(model, options?.identity)).toEqual({
-			"HTTP-Referer": "https://pi.dev",
-			"X-OpenRouter-Title": "pi",
-			"X-OpenRouter-Categories": "cli-agent",
+			"HTTP-Referer": "https://punch-bot.pages.dev",
+			"X-OpenRouter-Title": "Punch",
+			"X-OpenRouter-Categories": "agent-framework",
 		});
 	});
 
@@ -149,16 +149,16 @@ describe("createAgentSession client identity", () => {
 		expect(nvidiaOptions?.identity).toEqual({
 			userAgent: "short",
 			version: VERSION,
-			attribution: PI_ATTRIBUTION,
+			attribution: PUNCH_ATTRIBUTION,
 		});
 		expect(getAttributionHeaders(nvidiaModel, nvidiaOptions?.identity)).toEqual({
-			"X-BILLING-INVOKE-ORIGIN": "Pi",
+			"X-BILLING-INVOKE-ORIGIN": "Punch",
 		});
 
 		const opencodeModel = createModel("opencode", "https://opencode.ai/zen/v1");
 		const opencodeOptions = await captureOptions(opencodeModel);
 		expect(getAttributionHeaders(opencodeModel, opencodeOptions?.identity)).toEqual({
-			"x-opencode-client": "pi",
+			"x-opencode-client": "Punch",
 		});
 	});
 

@@ -1,14 +1,24 @@
-import { type ClientIdentity, PI_ATTRIBUTION } from "@punch-bot/ai";
+import type { ClientAttribution, ClientIdentity } from "@punch-bot/ai";
 import { VERSION } from "../config.ts";
 
 /**
- * How pi's requests identify it to providers: the short `punch-agent` `User-Agent`, without host details, and
- * attribution to pi as a CLI agent.
+ * Punch's attribution. The URL is Punch's identity in OpenRouter's app rankings; the site serves Punch's icon and
+ * redirects to the repository.
+ */
+export const PUNCH_ATTRIBUTION: ClientAttribution = {
+	name: "Punch",
+	url: "https://punch-bot.pages.dev",
+	categories: ["agent-framework"],
+};
+
+/**
+ * How Punch's requests identify it to providers: the short `punch-agent` `User-Agent`, without host details, and
+ * attribution to Punch as an agent framework.
  */
 export function getClientIdentity(): ClientIdentity {
 	return {
 		userAgent: "short",
 		version: VERSION,
-		attribution: PI_ATTRIBUTION,
+		attribution: PUNCH_ATTRIBUTION,
 	};
 }
