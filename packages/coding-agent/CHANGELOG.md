@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Changed the provider attribution URL to `https://core.punch.rnfl.net`: OpenRouter requests send it as `HTTP-Referer`
+
 ## [1.10.1] - 2026-12-17
 
 ### Changed

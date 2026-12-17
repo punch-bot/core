@@ -3,7 +3,7 @@ import {
 	fauxAssistantMessage,
 	type Message,
 	type Models,
-	PI_ATTRIBUTION,
+	PUNCH_ATTRIBUTION,
 	type SimpleStreamOptions,
 	type SystemMessage,
 } from "@punch-bot/ai";
@@ -434,7 +434,7 @@ describe("generation", () => {
 		await harness.close(context);
 	});
 
-	it("attributes model requests to pi by default and merges the Harness identity over it", async () => {
+	it("attributes model requests to Punch by default and merges the Harness identity over it", async () => {
 		const seen: (SimpleStreamOptions["identity"] | undefined)[] = [];
 		const capture = (_context: unknown, options?: SimpleStreamOptions) => {
 			seen.push(options?.identity);
@@ -450,7 +450,7 @@ describe("generation", () => {
 			await (await root.submit({ type: "input", content: "hi" }, context)).wait(context);
 			await harness.close(context);
 		}
-		expect(seen).toEqual([{ attribution: PI_ATTRIBUTION }, { attribution: acme, userAgent: "short" }]);
+		expect(seen).toEqual([{ attribution: PUNCH_ATTRIBUTION }, { attribution: acme, userAgent: "short" }]);
 	});
 
 	// Regression coverage for #10424.

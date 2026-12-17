@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `PUNCH_ATTRIBUTION`, Punch's provider attribution (`{ name: "Punch", url: "https://core.punch.rnfl.net", categories: ["agent-framework"] }`)
+
 ## [1.10.1] - 2026-12-17
 
 ## [1.10.0] - 2026-12-14

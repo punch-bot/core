@@ -3,7 +3,7 @@ import { cleanupSessionResources } from "@punch-bot/ai/session-resources";
 import {
 	type ClientIdentity,
 	mergeClientIdentity,
-	PI_ATTRIBUTION,
+	PUNCH_ATTRIBUTION,
 	withClientIdentity,
 } from "@punch-bot/ai/utils/identity";
 import type { Context } from "@punch-bot/chord/context";
@@ -190,8 +190,8 @@ class ConversationImpl<Tool extends ToolRegistration> implements Conversation {
 	}
 }
 
-/** Request identity of a Harness's model requests: pi-ai's defaults with provider attribution to pi. */
-export const DEFAULT_HARNESS_IDENTITY: ClientIdentity = { attribution: PI_ATTRIBUTION };
+/** Request identity of a Harness's model requests: pi-ai's defaults with provider attribution to Punch. */
+export const DEFAULT_HARNESS_IDENTITY: ClientIdentity = { attribution: PUNCH_ATTRIBUTION };
 
 /**
  * `HarnessOptions.models` as a function with `HarnessOptions.identity` applied. A plain `Models` is wrapped once; a
