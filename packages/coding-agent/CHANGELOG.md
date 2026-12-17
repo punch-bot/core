@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Changed provider attribution to name Punch instead of pi. OpenRouter requests send `HTTP-Referer: https://punch-bot.pages.dev`, `X-OpenRouter-Title: Punch`, and `X-OpenRouter-Categories: agent-framework`, so usage appears under Punch's own entry in OpenRouter's app rankings; NVIDIA NIM and OpenCode requests send `Punch` as the invoke origin and client
+
 ## [1.10.0] - 2026-12-14
 
 ## [1.5.3] - 2026-11-22
