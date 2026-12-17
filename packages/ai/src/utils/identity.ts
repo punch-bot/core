@@ -20,7 +20,17 @@ export interface ClientAttribution {
 	categories?: string[];
 }
 
-/** pi's attribution, used by pi-agent-core, pi-durable, and the coding agent. */
+/**
+ * Punch's attribution, the default of `@punch-bot/agent`, `@punch-bot/durable`, and the CLI. The URL is Punch's
+ * identity in OpenRouter's app rankings.
+ */
+export const PUNCH_ATTRIBUTION: ClientAttribution = {
+	name: "Punch",
+	url: "https://core.punch.rnfl.net",
+	categories: ["agent-framework"],
+};
+
+/** Upstream pi's attribution. No Punch package uses it by default. */
 export const PI_ATTRIBUTION: ClientAttribution = { name: "pi", url: "https://pi.dev", categories: ["cli-agent"] };
 
 /**

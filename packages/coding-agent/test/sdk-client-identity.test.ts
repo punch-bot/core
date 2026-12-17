@@ -8,12 +8,12 @@ import {
 	getAttributionHeaders,
 	type Model,
 	normalizeContext,
+	PUNCH_ATTRIBUTION,
 	type SimpleStreamOptions,
 } from "@punch-bot/ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { VERSION } from "../src/config.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
-import { PUNCH_ATTRIBUTION } from "../src/core/client-identity.ts";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
@@ -137,7 +137,7 @@ describe("createAgentSession client identity", () => {
 			attribution: PUNCH_ATTRIBUTION,
 		});
 		expect(getAttributionHeaders(model, options?.identity)).toEqual({
-			"HTTP-Referer": "https://punch-bot.pages.dev",
+			"HTTP-Referer": "https://core.punch.rnfl.net",
 			"X-OpenRouter-Title": "Punch",
 			"X-OpenRouter-Categories": "agent-framework",
 		});

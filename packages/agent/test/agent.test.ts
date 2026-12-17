@@ -1,4 +1,4 @@
-import { type ClientIdentity, PI_ATTRIBUTION } from "@punch-bot/ai";
+import { type ClientIdentity, PUNCH_ATTRIBUTION } from "@punch-bot/ai";
 import {
 	type AssistantMessage,
 	createAssistantMessageEventStream,
@@ -1243,9 +1243,9 @@ describe("Agent", () => {
 		await agent.prompt("and again");
 
 		expect(received).toEqual([
-			{ attribution: PI_ATTRIBUTION },
+			{ attribution: PUNCH_ATTRIBUTION },
 			{ attribution: acme, userAgent: "short" },
-			{ attribution: PI_ATTRIBUTION, userAgent: "short" },
+			{ attribution: PUNCH_ATTRIBUTION, userAgent: "short" },
 		]);
 	});
 });

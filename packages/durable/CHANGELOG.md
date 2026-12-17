@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `DEFAULT_HARNESS_IDENTITY` attributes provider requests to Punch (`PUNCH_ATTRIBUTION`) instead of pi, so OpenRouter, NVIDIA NIM, and OpenCode attribution headers name Punch unless `HarnessOptions.identity` overrides it
+
 ## [1.10.1] - 2026-12-17
 
 ## [1.10.0] - 2026-12-14
