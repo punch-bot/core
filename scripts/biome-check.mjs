@@ -13,7 +13,8 @@ import { MemoryFileSystem, main, Workspace } from "@biomejs/wasm-nodejs";
 const write = process.argv.includes("--write");
 
 // Whitespace and comments. Every text splits into these in one way only, which avoids exponential backtracking.
-const trivia = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])*`;
+// Biome also reads U+200B as whitespace.
+const trivia = String.raw`(?:[\s\u200b]|/\*(?:[^*]|\*(?!/))*\*/|//[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])*`;
 // The backslashes cover "c\hat", which --write turns into "chat" before the plugin runs.
 const chat = String.raw`["']\\?c\\?h\\?a\\?t["']`;
 
@@ -26,14 +27,12 @@ const pluginPrefilters = new Map([
 
 /** The JavaScript and TypeScript files below `path`, without node_modules, which biome.json excludes. */
 function scriptFiles(path) {
-	const stats = statSync(path, { throwIfNoEntry: false });
-	if (!stats) return [];
-	if (!stats.isDirectory()) return [path];
 	let entries;
 	try {
 		entries = readdirSync(path, { withFileTypes: true });
-	} catch {
-		return []; // Unreadable, or deleted by a build since it was listed.
+	} catch (error) {
+		// Unreadable directories, and those a build deleted since they were listed, are left to Biome.
+		return error.code === "ENOTDIR" ? [path] : [];
 	}
 	return entries.flatMap((entry) => {
 		const child = `${path}/${entry.name}`;
@@ -45,7 +44,8 @@ function scriptFiles(path) {
 /** The text of a file, or undefined when it cannot be read. Biome decides whether that matters. */
 function readText(path) {
 	try {
-		return readFileSync(path, "utf8");
+		// Reading a named pipe would block.
+		return statSync(path).isFile() ? readFileSync(path, "utf8") : undefined;
 	} catch {
 		return undefined;
 	}
