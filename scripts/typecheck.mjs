@@ -58,8 +58,8 @@ function cacheKey() {
 }
 
 /**
- * The declaration files, JSON files and files in the key that a cache was made from, as tsc recorded them, or
- * undefined without a usable cache. Their order matters: it decides which overload of a global function comes first.
+ * The declaration files, JSON files and files in the key that a cache was made from, with the version and
+ * module type tsc read, or undefined without a usable cache. Their order matters: it decides which overload of a global function comes first.
  */
 function globalInputs(file) {
 	try {
@@ -70,7 +70,7 @@ function globalInputs(file) {
 				({ name, info }) =>
 					/\.(?:json|d\.[cm]?ts)$/.test(name) || info.affectsGlobalScope || keyFiles.has(join(workDirectory, name)),
 			)
-			.map(({ name, info }) => `${name} ${JSON.stringify(info)}`)
+			.map(({ name, info }) => `${name} ${info.version ?? info} ${info.impliedNodeFormat}`)
 			.join("\n");
 	} catch {
 		return undefined;
