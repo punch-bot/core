@@ -29,28 +29,43 @@ function scriptFiles(path) {
 	const stats = statSync(path, { throwIfNoEntry: false });
 	if (!stats) return [];
 	if (!stats.isDirectory()) return [path];
-	return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
+	let entries;
+	try {
+		entries = readdirSync(path, { withFileTypes: true });
+	} catch {
+		return []; // Unreadable, or deleted by a build since it was listed.
+	}
+	return entries.flatMap((entry) => {
 		const child = `${path}/${entry.name}`;
 		if (entry.isDirectory()) return entry.name === "node_modules" ? [] : scriptFiles(child);
-		return entry.isFile() && /\.[cm]?[jt]sx?$/i.test(entry.name) ? [child] : [];
+		return /\.[cm]?[jt]sx?$/i.test(entry.name) ? [child] : [];
 	});
+}
+
+/** The text of a file, or undefined when it cannot be read. Biome decides whether that matters. */
+function readText(path) {
+	try {
+		return readFileSync(path, "utf8");
+	} catch {
+		return undefined;
+	}
 }
 
 /** biome.json with each prefiltered plugin moved to an override that names only its candidate files. */
 function narrowPlugins(configuration) {
 	const { plugins = [], ...rest } = configuration;
-	// The part of each include pattern before its first wildcard.
+	// The part of each include pattern before its first segment with glob syntax.
 	const roots = (configuration.files?.includes ?? ["**"])
 		.filter((pattern) => !pattern.startsWith("!"))
-		.map((pattern) => pattern.replace(/(^|\/)[^/]*\*.*$/, "") || ".");
-	const contents = [...new Set(roots)].flatMap(scriptFiles).map((path) => [path, readFileSync(path, "utf8")]);
+		.map((pattern) => pattern.replace(/(^|\/)[^/]*[*?{[\\].*$/, "") || ".");
+	const contents = [...new Set(roots)].flatMap(scriptFiles).map((path) => [path, readText(path)]);
 	const overrides = [...(configuration.overrides ?? [])];
 	for (const plugin of plugins) {
 		const prefilter = pluginPrefilters.get(plugin);
 		if (!prefilter) continue;
 		// "*" stands in for characters that are special in a glob.
 		const includes = contents
-			.filter(([, content]) => prefilter.test(content))
+			.filter(([, content]) => content === undefined || prefilter.test(content))
 			.map(([path]) => path.replace(/[^\w\-./ ]+/g, "*"));
 		if (includes.length > 0) overrides.push({ includes, plugins: [plugin] });
 	}
