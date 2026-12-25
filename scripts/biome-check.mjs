@@ -1,22 +1,80 @@
 // Runs `biome check --error-on-warnings` for the biome.json in the current directory.
 // Native Biome has no Android (Termux) binary. There, fall back to Biome's
 // Node WASM bindings, which check one file at a time.
+// A GritQL plugin costs far more than all built-in rules together, so plugins
+// with a prefilter below run only on files that can contain a match.
 // Usage: node scripts/biome-check.mjs [--write]
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { matchesGlob, posix } from "node:path";
+import { matchesGlob, posix, resolve } from "node:path";
 import { MemoryFileSystem, main, Workspace } from "@biomejs/wasm-nodejs";
 
 const write = process.argv.includes("--write");
+
+// Whitespace and comments. Every text splits into these in one way only, which avoids exponential backtracking.
+const trivia = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])*`;
+// The backslashes cover "c\hat", which --write turns into "chat" before the plugin runs.
+const chat = String.raw`["']\\?c\\?h\\?a\\?t["']`;
+
+// Text that every match of a plugin contains, by its path in biome.json. It may accept too much, never too little:
+// the plugin still decides what to report. Plugins without an entry run on all files.
+const pluginPrefilters = new Map([
+	// "chat" right after or before an equality operator.
+	["./scripts/biome/model-type-comparison.grit", new RegExp(`[!=]=${trivia}${chat}|${chat}${trivia}[!=]=`)],
+]);
+
+/** The JavaScript and TypeScript files below `path`, without node_modules, which biome.json excludes. */
+function scriptFiles(path) {
+	const stats = statSync(path, { throwIfNoEntry: false });
+	if (!stats) return [];
+	if (!stats.isDirectory()) return [path];
+	return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
+		const child = `${path}/${entry.name}`;
+		if (entry.isDirectory()) return entry.name === "node_modules" ? [] : scriptFiles(child);
+		return entry.isFile() && /\.[cm]?[jt]sx?$/i.test(entry.name) ? [child] : [];
+	});
+}
+
+/** biome.json with each prefiltered plugin moved to an override that names only its candidate files. */
+function narrowPlugins(configuration) {
+	const { plugins = [], ...rest } = configuration;
+	// The part of each include pattern before its first wildcard.
+	const roots = (configuration.files?.includes ?? ["**"])
+		.filter((pattern) => !pattern.startsWith("!"))
+		.map((pattern) => pattern.replace(/(^|\/)[^/]*\*.*$/, "") || ".");
+	const contents = [...new Set(roots)].flatMap(scriptFiles).map((path) => [path, readFileSync(path, "utf8")]);
+	const overrides = [...(configuration.overrides ?? [])];
+	for (const plugin of plugins) {
+		const prefilter = pluginPrefilters.get(plugin);
+		if (!prefilter) continue;
+		// "*" stands in for characters that are special in a glob.
+		const includes = contents
+			.filter(([, content]) => prefilter.test(content))
+			.map(([path]) => path.replace(/[^\w\-./ ]+/g, "*"));
+		if (includes.length > 0) overrides.push({ includes, plugins: [plugin] });
+	}
+	return { ...rest, plugins: plugins.filter((plugin) => !pluginPrefilters.has(plugin)), overrides };
+}
+
+const configuration = narrowPlugins(JSON.parse(readFileSync("biome.json", "utf8")));
 
 // Same platform table as @biomejs/biome/bin/biome.
 const hasNativeBinary = ["win32", "darwin", "linux"].includes(process.platform) && ["x64", "arm64"].includes(process.arch);
 
 if (hasNativeBinary) {
 	const biomeBin = createRequire(import.meta.url).resolve("@biomejs/biome/bin/biome");
-	const args = ["check", "--error-on-warnings", ...(write ? ["--write"] : []), "."];
-	const result = spawnSync(process.execPath, [biomeBin, ...args], { stdio: "inherit" });
+	// Biome resolves the patterns in a configuration file from the directory the file is in. The path must be
+	// absolute: with a relative one, Biome also loads biome.json and rejects it as a second root configuration.
+	const configPath = resolve(`.biome-check-${process.pid}.json`);
+	const args = ["check", `--config-path=${configPath}`, "--error-on-warnings", ...(write ? ["--write"] : []), "."];
+	let result;
+	try {
+		writeFileSync(configPath, JSON.stringify(configuration));
+		result = spawnSync(process.execPath, [biomeBin, ...args], { stdio: "inherit" });
+	} finally {
+		rmSync(configPath, { force: true });
+	}
 	if (result.error) throw result.error;
 	process.exit(result.status ?? 1);
 }
@@ -24,7 +82,6 @@ if (hasNativeBinary) {
 // The WASM API has no CLI file scanner. Git supplies tracked and untracked
 // files while respecting .gitignore; biome.json supplies the include patterns.
 // A negated pattern also excludes everything below a matching directory.
-const configuration = JSON.parse(readFileSync("biome.json", "utf8"));
 const patterns = configuration.files?.includes ?? ["**"];
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
 	encoding: "utf8",
@@ -49,7 +106,7 @@ const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclud
 // configured path relative to the project ("./a.grit" becomes "a.grit").
 main();
 const fileSystem = new MemoryFileSystem();
-for (const plugin of configuration.plugins ?? []) {
+for (const plugin of [configuration, ...configuration.overrides].flatMap(({ plugins = [] }) => plugins)) {
 	fileSystem.insert(posix.normalize(plugin), readFileSync(plugin));
 }
 const workspace = Workspace.withFileSystem(fileSystem);

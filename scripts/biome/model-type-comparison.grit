@@ -1,6 +1,7 @@
 language js
 
 // Chat models may omit `type`, so a direct comparison with "chat" misses them.
+// scripts/biome-check.mjs runs this plugin only on files its prefilter accepts. Keep the two in step.
 or {
 	`$model.type === "chat"`,
 	`$model.type !== "chat"`,
