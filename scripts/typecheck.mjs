@@ -12,7 +12,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join } from "node:path/posix"; // Paths in the cache use "/" on every platform.
 
 const cacheDirectory = "node_modules/.cache/typecheck";
 const args = process.argv.slice(2);
@@ -89,7 +89,7 @@ let tsc;
 // Stop tsc as well, and let the code below clean up.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => tsc?.kill(signal));
 
-/** Resolves with tsc's exit code, or 1 when it was killed. */
+/** Resolves with tsc's exit code, or null when it was killed. */
 function runTsc() {
 	return new Promise((resolve, reject) => {
 		tsc = spawn(
@@ -98,7 +98,7 @@ function runTsc() {
 			{ stdio: "inherit" },
 		);
 		tsc.on("error", reject);
-		tsc.on("exit", (code) => resolve(code ?? 1));
+		tsc.on("exit", resolve);
 	});
 }
 
@@ -113,14 +113,14 @@ try {
 	const before = globalInputs(workFile);
 	status = await runTsc();
 	const after = globalInputs(workFile);
-	// Without a usable cache afterwards, tsc was killed or crashed.
-	if (before !== undefined && after !== undefined && after !== before) {
+	// Without a usable cache afterwards, tsc crashed.
+	if (status !== null && before !== undefined && after !== undefined && after !== before) {
 		console.log("The declaration files in the program changed. Ignore any errors above; checking all files again.");
 		rmSync(workFile, { force: true });
 		status = await runTsc();
 	}
 	// Keep the result unless a file in the key was edited while tsc ran.
-	if (globalInputs(workFile) !== undefined && cacheKey() === key) {
+	if (status !== null && globalInputs(workFile) !== undefined && cacheKey() === key) {
 		renameSync(workFile, `${cacheDirectory}/${cacheFile}`);
 		for (const file of readdirSync(cacheDirectory)) {
 			if (file.startsWith(`${project}.`) && file !== cacheFile) rmSync(`${cacheDirectory}/${file}`, { force: true });
@@ -129,4 +129,4 @@ try {
 } finally {
 	rmSync(workDirectory, { recursive: true, force: true });
 }
-process.exit(status);
+process.exit(status ?? 1);
