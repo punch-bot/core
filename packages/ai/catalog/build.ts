@@ -9,6 +9,8 @@ import type {
 	Model,
 	ModelInputModality,
 	OpenAICompletionsCompat,
+	RealtimeApi,
+	RealtimeModel,
 } from "../src/types.ts";
 import type { ApiCompatDefaults, ChatModel, ProviderContext, ProviderDefinition } from "./define.ts";
 import { mergeThinking } from "./define.ts";
@@ -23,6 +25,7 @@ export interface ProviderCatalog {
 	chat: (Model<Api> & { type: "chat" })[];
 	image: ImageModel<ImageApi>[];
 	classifier: ClassifierModel<ClassifierApi>[];
+	realtime: RealtimeModel<RealtimeApi>[];
 }
 
 // Keep the generated default no less restrictive than coding-agent's historical
@@ -178,10 +181,12 @@ export function buildCatalog(
 		const image = definition.images?.(ctx) ?? [];
 		for (const model of image) applyImageResizeDefaults(model);
 		const classifier = definition.classifiers?.(ctx) ?? [];
+		const realtime = definition.realtime?.(ctx) ?? [];
 		catalogs[definition.id] = {
 			chat: chat.map((model) => ({ ...model, type: "chat" as const })),
 			image,
 			classifier,
+			realtime,
 		};
 	}
 	return catalogs;

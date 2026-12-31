@@ -8,6 +8,8 @@ import type {
 	Model,
 	ModelInputLimits,
 	ModelInputModality,
+	RealtimeApi,
+	RealtimeModel,
 	ThinkingLevelMap,
 } from "../src/types.ts";
 import type { CatalogSources } from "./sources/index.ts";
@@ -51,6 +53,7 @@ export interface ProviderDefinition {
 	models?(ctx: ProviderContext): ChatModel[];
 	images?(ctx: ProviderContext): ImageModel<ImageApi>[];
 	classifiers?(ctx: ProviderContext): ClassifierModel<ClassifierApi>[];
+	realtime?(ctx: ProviderContext): RealtimeModel<RealtimeApi>[];
 	compat?: ApiCompatDefaults;
 	finalize?(model: ChatModel, ctx: ProviderContext): void;
 	finalizeAll?(models: ChatModel[], ctx: ProviderContext): void;
@@ -182,6 +185,48 @@ export function modelsDevClassifiers<TApi extends ClassifierApi>(
 			cost: modelsDevCost(source.cost),
 			contextWindow,
 			...(options.compat && { compat: options.compat }),
+		});
+	}
+	return models;
+}
+
+export interface ModelsDevRealtimeOptions<TApi extends RealtimeApi> {
+	api: TApi;
+	/** The models.dev API protocol pi's `api` speaks (e.g. "bidi-generate-content"). Its base URL is used. */
+	protocol: string;
+	inputSampleRate: number;
+	outputSampleRate: number;
+	voices: readonly string[];
+	/** Extra filter. Models without tool support, audio output, or context window are always skipped. */
+	include?(source: ModelsDevModel): boolean;
+}
+
+/** Map one models.dev provider's conversational realtime models served on `protocol` onto pi realtime models. */
+export function modelsDevRealtime<TApi extends RealtimeApi>(
+	ctx: ProviderContext,
+	sourceProvider: string,
+	options: ModelsDevRealtimeOptions<TApi>,
+): RealtimeModel<TApi>[] {
+	const models: RealtimeModel<TApi>[] = [];
+	for (const source of modelsDevModelsOfType(ctx.sources.modelsDev, sourceProvider, "realtime")) {
+		if (!source.toolCall || !source.audioOutput) continue;
+		const served = source.apis.find((api) => api.protocol === options.protocol);
+		const contextWindow = source.contextWindow;
+		if (!served || !contextWindow) continue;
+		if (options.include && !options.include(source)) continue;
+		models.push({
+			type: "realtime",
+			id: source.id,
+			name: source.name || source.id,
+			api: options.api,
+			provider: ctx.providerId,
+			baseUrl: served.baseUrl,
+			input: modelsDevInputModalities(source),
+			cost: modelsDevCost(source.cost),
+			contextWindow,
+			inputSampleRate: options.inputSampleRate,
+			outputSampleRate: options.outputSampleRate,
+			voices: [...options.voices],
 		});
 	}
 	return models;

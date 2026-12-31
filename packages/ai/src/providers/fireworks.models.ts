@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/fireworks.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const FIREWORKS_MODELS: ChatModelCatalog<typeof values, "fireworks"> =
 	flattenChatModelCatalog("fireworks", values);
@@ -12,3 +12,6 @@ export const FIREWORKS_IMAGE_MODELS: ImageModelCatalog<typeof values, "fireworks
 
 export const FIREWORKS_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "fireworks"> =
 	flattenClassifierModelCatalog("fireworks", values);
+
+export const FIREWORKS_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "fireworks"> =
+	flattenRealtimeModelCatalog("fireworks", values);

@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/xiaomi.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const XIAOMI_MODELS: ChatModelCatalog<typeof values, "xiaomi"> =
 	flattenChatModelCatalog("xiaomi", values);
@@ -12,3 +12,6 @@ export const XIAOMI_IMAGE_MODELS: ImageModelCatalog<typeof values, "xiaomi"> =
 
 export const XIAOMI_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "xiaomi"> =
 	flattenClassifierModelCatalog("xiaomi", values);
+
+export const XIAOMI_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "xiaomi"> =
+	flattenRealtimeModelCatalog("xiaomi", values);

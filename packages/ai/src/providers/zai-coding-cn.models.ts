@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/zai-coding-cn.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const ZAI_CODING_CN_MODELS: ChatModelCatalog<typeof values, "zai-coding-cn"> =
 	flattenChatModelCatalog("zai-coding-cn", values);
@@ -12,3 +12,6 @@ export const ZAI_CODING_CN_IMAGE_MODELS: ImageModelCatalog<typeof values, "zai-c
 
 export const ZAI_CODING_CN_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "zai-coding-cn"> =
 	flattenClassifierModelCatalog("zai-coding-cn", values);
+
+export const ZAI_CODING_CN_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "zai-coding-cn"> =
+	flattenRealtimeModelCatalog("zai-coding-cn", values);

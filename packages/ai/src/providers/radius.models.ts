@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/radius.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const RADIUS_MODELS: ChatModelCatalog<typeof values, "radius"> =
 	flattenChatModelCatalog("radius", values);
@@ -12,3 +12,6 @@ export const RADIUS_IMAGE_MODELS: ImageModelCatalog<typeof values, "radius"> =
 
 export const RADIUS_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "radius"> =
 	flattenClassifierModelCatalog("radius", values);
+
+export const RADIUS_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "radius"> =
+	flattenRealtimeModelCatalog("radius", values);

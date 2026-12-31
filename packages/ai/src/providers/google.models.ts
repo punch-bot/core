@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/google.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const GOOGLE_MODELS: ChatModelCatalog<typeof values, "google"> =
 	flattenChatModelCatalog("google", values);
@@ -12,3 +12,6 @@ export const GOOGLE_IMAGE_MODELS: ImageModelCatalog<typeof values, "google"> =
 
 export const GOOGLE_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "google"> =
 	flattenClassifierModelCatalog("google", values);
+
+export const GOOGLE_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "google"> =
+	flattenRealtimeModelCatalog("google", values);

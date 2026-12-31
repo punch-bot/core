@@ -10,6 +10,12 @@ import type {
 	Message,
 	Model,
 	ModelInputModality,
+	RealtimeCloseReason,
+	RealtimeContext,
+	RealtimeEvent,
+	RealtimeModel,
+	RealtimeOptions,
+	RealtimeSession,
 	SimpleStreamOptions,
 	StreamFunction,
 	StreamOptions,
@@ -738,5 +744,208 @@ export function fauxProvider(options: RegisterFauxProviderOptions = {}): FauxPro
 		setResponses: core.setResponses,
 		appendResponses: core.appendResponses,
 		getPendingResponseCount: core.getPendingResponseCount,
+	};
+}
+
+export interface FauxRealtimeModelDefinition {
+	id: string;
+	name?: string;
+	input?: ModelInputModality[];
+	contextWindow?: number;
+	inputSampleRate?: number;
+	outputSampleRate?: number;
+	voices?: string[];
+}
+
+export interface FauxRealtimeSessionController {
+	readonly model: RealtimeModel<string>;
+	readonly context: RealtimeContext;
+	readonly options: RealtimeOptions | undefined;
+	readonly sentAudio: Uint8Array[];
+	readonly sentTexts: string[];
+	readonly sentToolResults: Array<{ id: string; content: string | (TextContent | ImageContent)[]; isError: boolean }>;
+	interruptCount: number;
+	emit(event: Exclude<RealtimeEvent, { type: "closed" }>): void;
+	close(reason?: RealtimeCloseReason, message?: string): void;
+}
+
+export interface FauxRealtimeProviderOptions {
+	api?: string;
+	provider?: string;
+	models?: FauxRealtimeModelDefinition[];
+	/** Scripted handler invoked once per `connectRealtime()` call. */
+	onConnect?: (controller: FauxRealtimeSessionController) => void | Promise<void>;
+	/** When true (default), the faux session exposes `interrupt()`. */
+	supportsInterrupt?: boolean;
+}
+
+export interface FauxRealtimeProviderHandle {
+	provider: Provider;
+	api: string;
+	models: [RealtimeModel<string>, ...RealtimeModel<string>[]];
+	getModel(): RealtimeModel<string>;
+	getModel(modelId: string): RealtimeModel<string> | undefined;
+	sessions: FauxRealtimeSessionController[];
+	setOnConnect(handler: (controller: FauxRealtimeSessionController) => void | Promise<void>): void;
+}
+
+/** Faux realtime voice provider for tests built on `Models.connectRealtime()`. */
+export function fauxRealtimeProvider(options: FauxRealtimeProviderOptions = {}): FauxRealtimeProviderHandle {
+	const api = options.api ?? randomId("faux-realtime");
+	const providerId = options.provider ?? "faux-realtime";
+	const supportsInterrupt = options.supportsInterrupt ?? true;
+	let onConnect = options.onConnect;
+	const sessions: FauxRealtimeSessionController[] = [];
+
+	const modelDefs = options.models?.length
+		? options.models
+		: [
+				{
+					id: "faux-live-1",
+					name: "Faux Live 1",
+					input: ["text", "audio"] as ModelInputModality[],
+					contextWindow: 131072,
+					inputSampleRate: 16000,
+					outputSampleRate: 24000,
+					voices: ["Faux"],
+				},
+			];
+	const models = modelDefs.map((def) => ({
+		type: "realtime" as const,
+		id: def.id,
+		name: def.name ?? def.id,
+		api,
+		provider: providerId,
+		baseUrl: DEFAULT_BASE_URL,
+		input: def.input ?? (["text", "audio"] as ModelInputModality[]),
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: def.contextWindow ?? 131072,
+		inputSampleRate: def.inputSampleRate ?? 16000,
+		outputSampleRate: def.outputSampleRate ?? 24000,
+		voices: def.voices ?? ["Faux"],
+	})) as [RealtimeModel<string>, ...RealtimeModel<string>[]];
+
+	const connectRealtime = async (
+		model: RealtimeModel<string>,
+		context: RealtimeContext,
+		connectOptions?: RealtimeOptions,
+	): Promise<RealtimeSession> => {
+		if (connectOptions?.signal?.aborted) {
+			throw new Error("Realtime session aborted before connect");
+		}
+		const queue: RealtimeEvent[] = [];
+		const waiters: Array<(result: IteratorResult<RealtimeEvent>) => void> = [];
+		let closed = false;
+		const sentAudio: Uint8Array[] = [];
+		const sentTexts: string[] = [];
+		const sentToolResults: FauxRealtimeSessionController["sentToolResults"] = [];
+
+		const push = (event: RealtimeEvent) => {
+			const waiter = waiters.shift();
+			if (waiter) waiter({ value: event, done: false });
+			else queue.push(event);
+		};
+
+		let removeAbort: (() => void) | undefined;
+		const finish = (reason: RealtimeCloseReason = "closed", message?: string) => {
+			if (closed) return;
+			closed = true;
+			removeAbort?.();
+			removeAbort = undefined;
+			push({ type: "closed", reason, ...(message ? { message } : {}) });
+			while (waiters.length > 0) waiters.shift()!({ value: undefined, done: true });
+		};
+
+		if (connectOptions?.signal) {
+			const onAbort = () => finish("aborted", "Session aborted");
+			connectOptions.signal.addEventListener("abort", onAbort, { once: true });
+			removeAbort = () => connectOptions.signal?.removeEventListener("abort", onAbort);
+		}
+
+		const controller: FauxRealtimeSessionController = {
+			model,
+			context,
+			options: connectOptions,
+			sentAudio,
+			sentTexts,
+			sentToolResults,
+			interruptCount: 0,
+			emit(event) {
+				if (closed) return;
+				push(event);
+			},
+			close(reason = "closed", message) {
+				finish(reason, message);
+			},
+		};
+		sessions.push(controller);
+		push({ type: "ready" });
+		await onConnect?.(controller);
+
+		const session: RealtimeSession = {
+			sendAudio(pcm: Uint8Array): void {
+				if (closed) return;
+				sentAudio.push(pcm.slice());
+			},
+			sendText(text: string): void {
+				if (closed) return;
+				sentTexts.push(text);
+			},
+			sendToolResult(id: string, content: string | (TextContent | ImageContent)[], isError = false): void {
+				if (closed) return;
+				sentToolResults.push({ id, content, isError });
+			},
+			...(supportsInterrupt
+				? {
+						interrupt(): void {
+							if (closed) return;
+							controller.interruptCount++;
+							push({ type: "interrupted" });
+						},
+					}
+				: {}),
+			close(): void {
+				finish("closed");
+			},
+			[Symbol.asyncIterator](): AsyncIterator<RealtimeEvent> {
+				return {
+					next: (): Promise<IteratorResult<RealtimeEvent>> => {
+						if (queue.length > 0) return Promise.resolve({ value: queue.shift()!, done: false });
+						if (closed) return Promise.resolve({ value: undefined, done: true });
+						return new Promise((resolve) => waiters.push(resolve));
+					},
+					return: (): Promise<IteratorResult<RealtimeEvent>> => {
+						finish("closed");
+						return Promise.resolve({ value: undefined, done: true });
+					},
+				};
+			},
+		};
+		return session;
+	};
+
+	const provider = createProvider({
+		id: providerId,
+		auth: { apiKey: { name: "Faux Realtime", resolve: async () => ({ auth: {} }) } },
+		models,
+		realtime: { [api]: { connectRealtime } },
+	});
+
+	function getModel(): RealtimeModel<string>;
+	function getModel(modelId: string): RealtimeModel<string> | undefined;
+	function getModel(modelId?: string): RealtimeModel<string> | undefined {
+		if (!modelId) return models[0];
+		return models.find((candidate) => candidate.id === modelId);
+	}
+
+	return {
+		provider,
+		api,
+		models,
+		getModel,
+		sessions,
+		setOnConnect(handler) {
+			onConnect = handler;
+		},
 	};
 }

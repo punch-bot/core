@@ -106,6 +106,7 @@ export interface ModelsDevModel {
 	videoInput: boolean;
 	textInput: boolean;
 	textOutput: boolean;
+	audioOutput: boolean;
 	contextWindow?: number;
 	maxTokens?: number;
 	cost: ModelsDevCost;
@@ -223,6 +224,9 @@ export function normalizeModelsDevModel(model: ModelsDevV2Model): ModelsDevModel
 		videoInput: input.some((modality) => modality === "video" || modality.startsWith("video/")),
 		textInput: input.includes("text"),
 		textOutput: (model.modalities?.output ?? []).includes("text"),
+		audioOutput: (model.modalities?.output ?? []).some(
+			(modality) => modality === "audio" || modality.startsWith("audio/"),
+		),
 		contextWindow: model.limit?.context,
 		maxTokens: model.limit?.output,
 		cost: normalizeCost(model.cost),
@@ -260,11 +264,11 @@ export function modelsDevCost(cost: ModelsDevCost): ModelCost {
 	return tiers && tiers.length > 0 ? { ...base, tiers } : base;
 }
 
-/** Models of one type (`chat`, `decision`, ...) of one models.dev provider. */
+/** Models of one type (`chat`, `decision`, `realtime`, ...) of one models.dev provider. */
 export function modelsDevModelsOfType(
 	catalog: ModelsDevV2Catalog,
 	provider: string,
-	type: "chat" | "decision",
+	type: "chat" | "decision" | "realtime",
 ): ModelsDevModel[] {
 	return (
 		Object.values(catalog[provider]?.models ?? {})

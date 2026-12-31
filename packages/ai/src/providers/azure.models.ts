@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/azure.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const AZURE_MODELS: ChatModelCatalog<typeof values, "azure"> =
 	flattenChatModelCatalog("azure", values);
@@ -12,3 +12,6 @@ export const AZURE_IMAGE_MODELS: ImageModelCatalog<typeof values, "azure"> =
 
 export const AZURE_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "azure"> =
 	flattenClassifierModelCatalog("azure", values);
+
+export const AZURE_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "azure"> =
+	flattenRealtimeModelCatalog("azure", values);

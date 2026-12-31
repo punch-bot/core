@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/typesafe.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const TYPESAFE_MODELS: ChatModelCatalog<typeof values, "typesafe"> =
 	flattenChatModelCatalog("typesafe", values);
@@ -12,3 +12,6 @@ export const TYPESAFE_IMAGE_MODELS: ImageModelCatalog<typeof values, "typesafe">
 
 export const TYPESAFE_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "typesafe"> =
 	flattenClassifierModelCatalog("typesafe", values);
+
+export const TYPESAFE_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "typesafe"> =
+	flattenRealtimeModelCatalog("typesafe", values);

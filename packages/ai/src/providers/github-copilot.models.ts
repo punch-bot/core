@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/github-copilot.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const GITHUB_COPILOT_MODELS: ChatModelCatalog<typeof values, "github-copilot"> =
 	flattenChatModelCatalog("github-copilot", values);
@@ -12,3 +12,6 @@ export const GITHUB_COPILOT_IMAGE_MODELS: ImageModelCatalog<typeof values, "gith
 
 export const GITHUB_COPILOT_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "github-copilot"> =
 	flattenClassifierModelCatalog("github-copilot", values);
+
+export const GITHUB_COPILOT_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "github-copilot"> =
+	flattenRealtimeModelCatalog("github-copilot", values);

@@ -191,6 +191,7 @@ export function withClientIdentity(models: Models, identity: ClientIdentity): Mo
 		cancelDeferred: (model, handle, options) => models.cancelDeferred(model, handle, withIdentity(options)),
 		generateImages: (model, context, options) => models.generateImages(model, context, withIdentity(options)),
 		classify: (model, context, options) => models.classify(model, context, withIdentity(options)),
+		connectRealtime: (model, context, options) => models.connectRealtime(model, context, withIdentity(options)),
 	};
 	if (!isMutableModels(models)) return wrapped;
 	const mutable: MutableModels = {

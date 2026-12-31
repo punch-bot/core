@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/groq.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const GROQ_MODELS: ChatModelCatalog<typeof values, "groq"> =
 	flattenChatModelCatalog("groq", values);
@@ -12,3 +12,6 @@ export const GROQ_IMAGE_MODELS: ImageModelCatalog<typeof values, "groq"> =
 
 export const GROQ_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "groq"> =
 	flattenClassifierModelCatalog("groq", values);
+
+export const GROQ_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "groq"> =
+	flattenRealtimeModelCatalog("groq", values);

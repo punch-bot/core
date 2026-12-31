@@ -1,4 +1,10 @@
-import { defineProvider, modelsDevInputModalities, modelsDevModels, withInputLimits } from "../define.ts";
+import {
+	defineProvider,
+	modelsDevInputModalities,
+	modelsDevModels,
+	modelsDevRealtime,
+	withInputLimits,
+} from "../define.ts";
 import { googleThinkingLevels } from "../families/google.ts";
 import { modelsDevCost, modelsDevModelsOfType } from "../sources/models-dev.ts";
 
@@ -7,6 +13,9 @@ export const GOOGLE_ALIAS_TARGETS: Record<string, string> = {
 	"gemini-flash-latest": "gemini-3.5-flash",
 	"gemini-flash-lite-latest": "gemini-3.1-flash-lite",
 };
+
+// Prebuilt Gemini Live voices documented at https://ai.google.dev/gemini-api/docs/live-guide.
+const GOOGLE_LIVE_VOICES = ["Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"] as const;
 
 export default defineProvider({
 	id: "google",
@@ -34,5 +43,13 @@ export default defineProvider({
 			},
 		});
 	},
+	realtime: (ctx) =>
+		modelsDevRealtime(ctx, "google", {
+			api: "google-live",
+			protocol: "bidi-generate-content",
+			inputSampleRate: 16000,
+			outputSampleRate: 24000,
+			voices: GOOGLE_LIVE_VOICES,
+		}),
 	finalize: (model) => withInputLimits(model, { maxRequestBytes: 20 * 1024 * 1024, images: { maxPerRequest: 3600 } }),
 });

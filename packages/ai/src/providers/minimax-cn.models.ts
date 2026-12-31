@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/minimax-cn.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const MINIMAX_CN_MODELS: ChatModelCatalog<typeof values, "minimax-cn"> =
 	flattenChatModelCatalog("minimax-cn", values);
@@ -12,3 +12,6 @@ export const MINIMAX_CN_IMAGE_MODELS: ImageModelCatalog<typeof values, "minimax-
 
 export const MINIMAX_CN_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "minimax-cn"> =
 	flattenClassifierModelCatalog("minimax-cn", values);
+
+export const MINIMAX_CN_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "minimax-cn"> =
+	flattenRealtimeModelCatalog("minimax-cn", values);

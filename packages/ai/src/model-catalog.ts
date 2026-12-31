@@ -7,6 +7,8 @@ import type {
 	Model,
 	ModelType,
 	ProviderId,
+	RealtimeApi,
+	RealtimeModel,
 } from "./types.ts";
 
 export type ModelGroups = Record<string, Record<string, object>>;
@@ -58,6 +60,17 @@ export type ClassifierModelCatalog<TGroups extends ModelGroups, TProvider extend
 			};
 		};
 
+export type RealtimeModelCatalog<TGroups extends ModelGroups, TProvider extends ProviderId> = [TGroups] extends [never]
+	? Record<string, never>
+	: {
+			[TKey in KeyForType<TGroups, "realtime"> as ModelId<TKey>]: RealtimeModel<
+				ApiForKey<TGroups, TKey> & RealtimeApi
+			> & {
+				id: ModelId<TKey>;
+				provider: TProvider;
+			};
+		};
+
 function flattenModelCatalog(groups: ModelGroups, type: ModelType): Record<string, object> {
 	return Object.fromEntries(
 		Object.values(groups)
@@ -86,4 +99,11 @@ export function flattenClassifierModelCatalog<const TProvider extends ProviderId
 	groups: TGroups,
 ): ClassifierModelCatalog<TGroups, TProvider> {
 	return flattenModelCatalog(groups, "classifier") as ClassifierModelCatalog<TGroups, TProvider>;
+}
+
+export function flattenRealtimeModelCatalog<const TProvider extends ProviderId, const TGroups extends ModelGroups>(
+	_provider: TProvider,
+	groups: TGroups,
+): RealtimeModelCatalog<TGroups, TProvider> {
+	return flattenModelCatalog(groups, "realtime") as RealtimeModelCatalog<TGroups, TProvider>;
 }
