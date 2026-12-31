@@ -286,10 +286,10 @@ export async function connectRealtime(
 	let state: "open" | "reconnecting" | "closed" = "open";
 	const isClosed = (): boolean => state === "closed";
 	let activeSession: Session | undefined;
+	let activeSessionClosed: Promise<void> = Promise.resolve();
 	let activeConnectionId = 0;
 	let nextConnectionId = 0;
 	let resumptionHandle: string | undefined;
-	let resumptionSafe = false;
 	let pendingGoAway = false;
 	let goAwayTimer: ReturnType<typeof setTimeout> | undefined;
 	let latestUsage: Usage | undefined;
@@ -454,10 +454,19 @@ export async function connectRealtime(
 
 	const openConnection = async (
 		handle: string | undefined,
-	): Promise<{ session: Session; connectionId: number; earlyMessages: LiveServerMessage[] }> => {
+	): Promise<{
+		session: Session;
+		connectionId: number;
+		earlyMessages: LiveServerMessage[];
+		closed: Promise<void>;
+	}> => {
 		const connectionId = ++nextConnectionId;
 		const earlyMessages: LiveServerMessage[] = [];
 		let readyForLiveDispatch = false;
+		let resolveClosed!: () => void;
+		const closed = new Promise<void>((resolve) => {
+			resolveClosed = resolve;
+		});
 		const session = await client.live.connect({
 			model: model.id,
 			config: buildConfig(handle),
@@ -477,9 +486,10 @@ export async function connectRealtime(
 					});
 				},
 				onclose: (closeEvent) => {
+					resolveClosed();
 					if (connectionId !== activeConnectionId || state === "closed") return;
 					if (state === "reconnecting") return;
-					// Unexpected drop while open: try one transparent resumption if we hold a handle.
+					// Unexpected drop while open: try one transparent resumption if we hold a safe handle.
 					if (resumptionHandle && unexpectedDisconnectRetries === 0) {
 						unexpectedDisconnectRetries++;
 						void reconnect("unexpected_close");
@@ -497,7 +507,7 @@ export async function connectRealtime(
 			},
 		});
 		readyForLiveDispatch = true;
-		return { session, connectionId, earlyMessages };
+		return { session, connectionId, earlyMessages, closed };
 	};
 
 	const reconnect = (trigger: "goAway" | "unexpected_close"): Promise<void> => {
@@ -507,25 +517,43 @@ export async function connectRealtime(
 
 		const handle = resumptionHandle;
 		if (!handle) {
-			const error = new Error(`Google Live ${trigger} received without a session resumption handle`);
+			const error = new Error(`Google Live ${trigger} received without a safe session resumption handle`);
 			events.push({ type: "error", error });
 			shutdown("error", error.message);
 			return Promise.resolve();
 		}
 
 		state = "reconnecting";
+		// Close the previous socket and wait for its close handshake (bounded) before opening the
+		// resumed connection so Google Live does not reject the handle with 409 ALREADY_EXISTS.
 		const previousSession = activeSession;
+		const previousClosed = activeSessionClosed;
+		activeSession = undefined;
+		activeSessionClosed = Promise.resolve();
+		activeConnectionId = -1;
+		closeSocketSilently(previousSession);
 
 		const run = (async () => {
 			try {
-				const { session: newSession, connectionId, earlyMessages } = await openConnection(handle);
+				if (previousSession) {
+					let timer: ReturnType<typeof setTimeout> | undefined;
+					await Promise.race([
+						previousClosed,
+						new Promise<void>((resolve) => {
+							timer = setTimeout(resolve, 500);
+						}),
+					]);
+					if (timer !== undefined) clearTimeout(timer);
+				}
+				if (isClosed() || options?.signal?.aborted) return;
+				const { session: newSession, connectionId, earlyMessages, closed } = await openConnection(handle);
 				if (isClosed() || options?.signal?.aborted) {
 					closeSocketSilently(newSession);
 					return;
 				}
 				activeConnectionId = connectionId;
 				activeSession = newSession;
-				closeSocketSilently(previousSession);
+				activeSessionClosed = closed;
 				state = "open";
 				reportedBufferOverflow = false;
 				if (trigger === "goAway") unexpectedDisconnectRetries = 0;
@@ -563,12 +591,12 @@ export async function connectRealtime(
 		if (message.sessionResumptionUpdate) {
 			if (message.sessionResumptionUpdate.resumable && message.sessionResumptionUpdate.newHandle) {
 				resumptionHandle = message.sessionResumptionUpdate.newHandle;
-				resumptionSafe = true;
 				if (pendingGoAway && state === "open") {
 					void reconnect("goAway");
 				}
 			} else if (message.sessionResumptionUpdate.resumable === false) {
-				resumptionSafe = false;
+				// Clear any prior handle so reconnect never silently resumes from stale state.
+				resumptionHandle = undefined;
 			}
 		}
 
@@ -633,7 +661,7 @@ export async function connectRealtime(
 		}
 
 		if (message.goAway) {
-			if (resumptionSafe && resumptionHandle) {
+			if (resumptionHandle) {
 				void reconnect("goAway");
 			} else if (!pendingGoAway) {
 				// Current server state is non-resumable (or no safe handle yet). Use remaining
@@ -662,6 +690,7 @@ export async function connectRealtime(
 	}
 	activeConnectionId = initial.connectionId;
 	activeSession = initial.session;
+	activeSessionClosed = initial.closed;
 
 	if (options?.signal) {
 		const onAbort = () => shutdown("aborted", "Session aborted");

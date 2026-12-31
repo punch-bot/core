@@ -17,6 +17,7 @@ const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 interface FakeWsClient {
 	readonly url: string;
 	readonly received: unknown[];
+	closed: boolean;
 	onMessage(handler: (msg: Record<string, unknown>) => void): void;
 	sendJson(payload: unknown): void;
 	close(code?: number, reason?: string): void;
@@ -82,6 +83,7 @@ async function startFakeLiveServer(onConnection: (client: FakeWsClient, index: n
 		const client: FakeWsClient = {
 			url: req.url ?? "",
 			received,
+			closed: false,
 			onMessage(handler: (msg: Record<string, unknown>) => void) {
 				messageHandler = handler;
 			},
@@ -129,6 +131,7 @@ async function startFakeLiveServer(onConnection: (client: FakeWsClient, index: n
 					for (let i = 0; i < rawPayload.length; i++) rawPayload[i] ^= mask[i % 4];
 				}
 				if (opcode === 0x8) {
+					client.closed = true;
 					socket.end();
 					return;
 				}
@@ -148,7 +151,10 @@ async function startFakeLiveServer(onConnection: (client: FakeWsClient, index: n
 			buffer = Buffer.concat([buffer, chunk]);
 			processFrames();
 		});
-		socket.on("close", () => sockets.delete(socket));
+		socket.on("close", () => {
+			client.closed = true;
+			sockets.delete(socket);
+		});
 		if (head.length > 0) {
 			buffer = Buffer.concat([buffer, head]);
 			processFrames();
@@ -297,9 +303,13 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 	it("holds a full spoken exchange with tool call, GoAway reconnect buffering, audio out, usage cost, interruption, and close", async () => {
 		const setups: Array<Record<string, unknown>> = [];
 		const socket2Messages: Array<Record<string, unknown>> = [];
+		let socket1ClosedBeforeSocket2 = false;
 		const outAudio = new Uint8Array([0x10, 0x00, 0x20, 0x00, 0x30, 0x00]);
 
 		server = await startFakeLiveServer((client, index) => {
+			if (index === 1) {
+				socket1ClosedBeforeSocket2 = server?.connections[0]?.closed === true;
+			}
 			onClientMessage(client, (msg) => {
 				if (msg.setup) {
 					setups.push(msg.setup as Record<string, unknown>);
@@ -441,8 +451,9 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 			}
 		}
 
-		// Verify two connections were opened and socket 2 resumed with handle-abc.
+		// Verify two connections were opened, socket 1 closed before socket 2 connected, and socket 2 resumed with handle-abc.
 		expect(server.connections).toHaveLength(2);
+		expect(socket1ClosedBeforeSocket2).toBe(true);
 		expect(setups[0]).toMatchObject({
 			model: "models/gemini-live-1",
 			sessionResumption: {},
@@ -686,6 +697,46 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 			false,
 		);
 		expect(events.some((e) => e.type === "tool_cancelled" && e.ids.includes("tc-pruned"))).toBe(true);
+	});
+
+	it("surfaces an error instead of resuming a stale handle when resumable becomes false before GoAway expires", async () => {
+		server = await startFakeLiveServer((client, index) => {
+			onClientMessage(client, (msg) => {
+				if (msg.setup && index === 0) {
+					client.sendJson({ setupComplete: {} });
+					client.sendJson({ sessionResumptionUpdate: { resumable: true, newHandle: "stale-only" } });
+					client.sendJson({ sessionResumptionUpdate: { resumable: false } });
+					client.sendJson({ goAway: { timeLeft: "500ms" } });
+				}
+			});
+		});
+
+		const models = createModels();
+		models.setProvider(googleProvider());
+		const liveModel: RealtimeModel<"google-live"> = {
+			type: "realtime",
+			id: "gemini-live-1",
+			name: "Gemini Live 1",
+			api: "google-live",
+			provider: "google",
+			baseUrl: server.baseUrl,
+			input: ["text", "audio"],
+			cost: { input: 0.75, output: 4.5, cacheRead: 0.0375, cacheWrite: 0, audioInput: 3, audioOutput: 12 },
+			contextWindow: 131072,
+			inputSampleRate: 16000,
+			outputSampleRate: 24000,
+			voices: ["Puck"],
+		};
+
+		const session = await models.connectRealtime(liveModel, {}, { apiKey: "test-key" });
+		const events: RealtimeEvent[] = [];
+		for await (const event of session) events.push(event);
+
+		expect(server.connections).toHaveLength(1);
+		expect(events.some((e) => e.type === "error" && e.error.message.includes("safe session resumption handle"))).toBe(
+			true,
+		);
+		expect(events.at(-1)).toMatchObject({ type: "closed", reason: "error" });
 	});
 
 	it("costs live usage with extractLiveUsage directly", () => {

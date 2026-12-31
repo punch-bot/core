@@ -1146,6 +1146,7 @@ The `google` provider exposes `BidiGenerateContent` realtime models from models.
 - Tool calls cancelled by a user interruption arrive as `tool_cancelled` events, and late `sendToolResult()` calls for cancelled IDs are ignored.
 - `turn_end` computes per-modality `Usage` cost from `promptTokensDetails`, `cacheTokensDetails`, and `responseTokensDetails` against `model.cost.audioInput`, `model.cost.audioOutput`, and `model.cost.audioCacheRead`.
 - Google Live handles barge-in through automatic voice activity detection (`START_OF_ACTIVITY_INTERRUPTS`) and does not expose `session.interrupt`.
+- For models that reject `role: "model"` in `clientContent` (`gemini-live-1`, `gemini-4-live`) or require `historyConfig.initialHistoryInClientContent` not serialized by the pinned SDK (`gemini-3.8-live*`, `gemini-3.1-flash-live-preview`), multi-turn initial `context.messages` are folded into `systemInstruction` as text (non-text attachments are summarized as `[type: mimeType]`).
 
 ### Testing and runnable example
 
