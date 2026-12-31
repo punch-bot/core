@@ -11,6 +11,7 @@ import {
 	UNSUPPORTED_USER_AUDIO_PLACEHOLDER,
 	UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
 } from "../src/api/transform-messages.ts";
+import { MODELS } from "../src/models.generated.ts";
 import { AZURE_MODELS } from "../src/providers/azure.models.ts";
 import { fauxAssistantMessage, fauxProvider } from "../src/providers/faux.ts";
 import { GOOGLE_MODELS } from "../src/providers/google.models.ts";
@@ -50,6 +51,31 @@ describe("media input placeholders in transformMessages", () => {
 				{ type: "text", text: "listen" },
 				{ type: "text", text: UNSUPPORTED_USER_AUDIO_PLACEHOLDER },
 				{ type: "text", text: UNSUPPORTED_USER_VIDEO_PLACEHOLDER },
+			],
+		});
+	});
+
+	it("does not suppress an unsupported clip after identical literal user text", () => {
+		const textOnly = fixtureModel({
+			api: "openai-responses",
+			provider: "openai",
+			id: "text-only",
+			input: ["text", "image"],
+		});
+		const messages: UserMessage[] = [
+			{
+				role: "user",
+				content: [{ type: "text", text: UNSUPPORTED_USER_AUDIO_PLACEHOLDER }, sampleAudio],
+				timestamp: 0,
+			},
+		];
+
+		const transformed = transformMessages(messages, textOnly);
+		expect(transformed[0]).toMatchObject({
+			role: "user",
+			content: [
+				{ type: "text", text: UNSUPPORTED_USER_AUDIO_PLACEHOLDER },
+				{ type: "text", text: UNSUPPORTED_USER_AUDIO_PLACEHOLDER },
 			],
 		});
 	});
@@ -327,7 +353,7 @@ describe("media token estimation", () => {
 });
 
 describe("catalog media modalities", () => {
-	it("enables audio and video only for supported APIs", () => {
+	it("enables audio and video only for documented first-party provider/API pairs", () => {
 		expect(
 			Object.values(GOOGLE_MODELS).some((model) => model.input.includes("audio") && model.input.includes("video")),
 		).toBe(true);
@@ -342,6 +368,16 @@ describe("catalog media modalities", () => {
 			),
 		).toBe(true);
 		expect(Object.values(OPENAI_MODELS).some((model) => model.input.includes("audio"))).toBe(true);
+		expect(Object.values(OPENAI_MODELS).some((model) => model.input.includes("video"))).toBe(true);
+
+		const allowedProviders = new Set(["google", "google-vertex", "google-ai-ultra", "openai"]);
+		for (const [providerId, providerModels] of Object.entries(MODELS)) {
+			if (allowedProviders.has(providerId)) continue;
+			for (const model of Object.values(providerModels)) {
+				expect(model.input, `${providerId}/${model.id} (${model.api})`).not.toContain("audio");
+				expect(model.input, `${providerId}/${model.id} (${model.api})`).not.toContain("video");
+			}
+		}
 
 		for (const model of Object.values(AZURE_MODELS)) {
 			expect(model.input).not.toContain("audio");

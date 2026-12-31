@@ -72,19 +72,23 @@ function applyModelsDevEffort(model: ChatModel, source: ModelsDevModel | undefin
 	if (map) mergeThinking(model, map);
 }
 
-// Audio and video modalities that each chat API adapter actually sends when declared by models.dev.
-// OpenAI Responses video uses the Files API + video_read tool rather than a content part, so it is
-// opted in explicitly by the OpenAI provider rather than inherited from models.dev video entries
-// (e.g. Meta's Responses endpoint uses a different `input_video` part).
-const API_MODELS_DEV_MEDIA_MODALITIES: Partial<Record<Api, ReadonlySet<ModelInputModality>>> = {
-	"google-generative-ai": new Set<ModelInputModality>(["audio", "video"]),
-	"google-vertex": new Set<ModelInputModality>(["audio", "video"]),
-	"google-interactions": new Set<ModelInputModality>(["audio", "video"]),
-	"openai-responses": new Set<ModelInputModality>(["audio"]),
+// Audio and video modalities inherited from models.dev, gated by both provider host and API adapter.
+// Only first-party endpoints with official docs confirming the exact wire format we send are enabled:
+// - Google (`google`, `google-vertex`, `google-ai-ultra`): inline audio/video payloads
+// - OpenAI (`openai` on `openai-responses`): `input_audio` with `audio_url` (video is opted in
+//   explicitly in `catalog/providers/openai.ts` for `gpt-6.3-astra` via Files API + `video_read`)
+// Third-party hosts sharing those APIs (e.g. `meta`, `opencode`, `opencode-go`,
+// `cloudflare-ai-gateway`, `xai`, `github-copilot`, `azure`, `openai-codex`) stay text/image until
+// their official docs confirm compatibility with our wire format.
+const PROVIDER_API_MODELS_DEV_MEDIA_MODALITIES: Record<string, ReadonlySet<ModelInputModality>> = {
+	"google:google-generative-ai": new Set<ModelInputModality>(["audio", "video"]),
+	"google-vertex:google-vertex": new Set<ModelInputModality>(["audio", "video"]),
+	"google-ai-ultra:google-interactions": new Set<ModelInputModality>(["audio", "video"]),
+	"openai:openai-responses": new Set<ModelInputModality>(["audio"]),
 };
 
 function restrictInputModalitiesForApi(model: ChatModel): void {
-	const allowed = API_MODELS_DEV_MEDIA_MODALITIES[model.api];
+	const allowed = PROVIDER_API_MODELS_DEV_MEDIA_MODALITIES[`${model.provider}:${model.api}`];
 	model.input = model.input.filter(
 		(modality) => modality === "text" || modality === "image" || allowed?.has(modality) === true,
 	);

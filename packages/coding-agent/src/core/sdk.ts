@@ -323,7 +323,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			if (msg.role === "user" && Array.isArray(msg.content) && msg.content.some((c) => c.type === "image")) {
 				return { ...msg, content: stripImages(msg.content) };
 			}
-			if (msg.role === "toolResult" && msg.content.some((c) => c.type === "image")) {
+			if (msg.role === "toolResult" && Array.isArray(msg.content) && msg.content.some((c) => c.type === "image")) {
 				return { ...msg, content: stripImages(msg.content) };
 			}
 			return msg;

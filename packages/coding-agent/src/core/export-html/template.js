@@ -1301,9 +1301,10 @@
             const skillBlock = parseSkillBlock(text);
 
             if (skillBlock) {
-              // Collect images from content array
+              // Collect images and audio/video clips from content array
               const images = Array.isArray(content) ? content.filter(c => c.type === 'image') : [];
-              const hasUserContent = skillBlock.userMessage || images.length > 0;
+              const media = Array.isArray(content) ? content.filter(c => c.type === 'audio' || c.type === 'video') : [];
+              const hasUserContent = skillBlock.userMessage || images.length > 0 || media.length > 0;
               let html = `<div class="skill-user-entry" id="${entryDomId}">${copyBtnHtml}${tsHtml}`;
 
               // Skill invocation (collapsed by default, click to expand)
@@ -1320,6 +1321,13 @@
                   html += '<div class="message-images">';
                   for (const img of images) {
                     html += `<img src="data:${escapeHtml(img.mimeType || 'image/png')};base64,${escapeHtml(img.data || '')}" class="message-image" />`;
+                  }
+                  html += '</div>';
+                }
+                if (media.length > 0) {
+                  html += '<div class="message-media">';
+                  for (const clip of media) {
+                    html += `<div class="media-badge">[${escapeHtml(clip.type)}: ${escapeHtml(clip.mimeType || 'unknown')}]</div>`;
                   }
                   html += '</div>';
                 }

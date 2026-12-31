@@ -55,6 +55,7 @@ interface UploadedVideoEntry {
 }
 
 const sessionVideoUploads = new Map<string, Map<string, UploadedVideoEntry>>();
+let videoCleanupGeneration = 0;
 
 function deleteUploadedVideoOnce(entry: UploadedVideoEntry): void {
 	if (entry.deleted || !entry.deleteFile) return;
@@ -68,6 +69,7 @@ function deleteUploadedVideoEntry(entry: UploadedVideoEntry): void {
 }
 
 function cleanupSessionVideoUploads(sessionId?: string): void {
+	videoCleanupGeneration++;
 	if (sessionId) {
 		const entries = sessionVideoUploads.get(sessionId);
 		sessionVideoUploads.delete(sessionId);
@@ -131,8 +133,8 @@ function videoFilenameForMimeType(mimeType: string): string {
 	}
 }
 
-async function hashVideoContent(baseUrl: string, video: VideoContent): Promise<string> {
-	const encoded = new TextEncoder().encode(`${baseUrl}\0${video.mimeType}\0${video.data}`);
+async function hashVideoContent(baseUrl: string, apiKey: string, video: VideoContent): Promise<string> {
+	const encoded = new TextEncoder().encode(`${baseUrl}\0${apiKey}\0${video.mimeType}\0${video.data}`);
 	const digest = await globalThis.crypto.subtle.digest("SHA-256", encoded);
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -152,6 +154,8 @@ async function uploadVideosForRequest(
 	model: Model<"openai-responses">,
 	context: TranscriptContext,
 	client: OpenAI,
+	apiKey: string,
+	cacheSessionId: string | undefined,
 	options: OpenAIResponsesOptions | undefined,
 	requestOptions: { signal?: AbortSignal; timeout?: number; maxRetries: number },
 ): Promise<{
@@ -171,16 +175,19 @@ async function uploadVideosForRequest(
 		return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral: () => {} };
 	}
 
+	const startCleanupGeneration = videoCleanupGeneration;
 	// Hash all videos before touching sessionVideoUploads so a concurrent cleanupSessionResources()
 	// during hashing cannot detach the map before upload entries are registered.
 	const hashedVideos = await Promise.all(
-		videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, video) })),
+		videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, apiKey, video) })),
 	);
 	if (options?.signal?.aborted) {
 		throw new Error("Request was aborted");
 	}
 
-	const sessionId = options?.sessionId;
+	// If cleanup ran while hashing was in flight, treat uploads as ephemeral so they are cleaned up
+	// when this request finishes instead of being left in a freshly recreated session entry.
+	const sessionId = videoCleanupGeneration === startCleanupGeneration ? cacheSessionId : undefined;
 	const cache = sessionId ? getOrCreateSessionVideoMap(sessionId) : new Map<string, UploadedVideoEntry>();
 	const expirySeconds = sessionId ? SESSION_VIDEO_UPLOAD_EXPIRY_SECONDS : EPHEMERAL_VIDEO_UPLOAD_EXPIRY_SECONDS;
 	const cleanupEphemeral = () => {
@@ -430,6 +437,8 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				model,
 				normalizedContext,
 				client,
+				apiKey,
+				cacheSessionId,
 				options,
 				requestOptions,
 			);

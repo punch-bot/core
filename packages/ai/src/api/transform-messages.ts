@@ -87,7 +87,7 @@ function replaceUnsupportedUserMedia(
 		}
 
 		result.push(block);
-		previousPlaceholder = block.type === "text" ? block.text : undefined;
+		previousPlaceholder = undefined;
 	}
 
 	return result;

@@ -1302,19 +1302,20 @@ export function calculateCost(model: AnyModel, usage: Usage): Usage["cost"] {
 	const longWrite = Math.min(usage.cacheWrite, usage.cacheWrite1h ?? 0);
 	const shortWrite = usage.cacheWrite - longWrite;
 	const longWriteRate = rates.cacheWrite > 0 ? rates.input * 2 : 0;
-	// Image models price image tokens at `imageOutput` and the rest of output at `output`. Without the
-	// provider's split, all output counts as image tokens: the image price never undercharges.
-	const imageRate = model.cost.imageOutput;
-	const imageTokens = imageRate === undefined ? 0 : Math.min(usage.output, usage.imageOutput ?? usage.output);
 	// Audio tokens use modality-specific rates when both the model catalog and provider usage report them.
 	const audioInputRate = model.cost.audioInput;
 	const audioInputTokens = audioInputRate === undefined ? 0 : Math.min(usage.input, usage.audioInput ?? 0);
 	const audioOutputRate = model.cost.audioOutput;
-	const audioOutputTokens =
-		audioOutputRate === undefined ? 0 : Math.min(usage.output - imageTokens, usage.audioOutput ?? 0);
+	const audioOutputTokens = audioOutputRate === undefined ? 0 : Math.min(usage.output, usage.audioOutput ?? 0);
 	const audioCacheReadRate = model.cost.audioCacheRead;
 	const audioCacheReadTokens =
 		audioCacheReadRate === undefined ? 0 : Math.min(usage.cacheRead, usage.audioCacheRead ?? 0);
+	// Image models price image tokens at `imageOutput` and the rest of output at `output`. Without the
+	// provider's split, remaining output counts as image tokens so the image price never undercharges.
+	const imageRate = model.cost.imageOutput;
+	const remainingOutputAfterAudio = usage.output - audioOutputTokens;
+	const imageTokens =
+		imageRate === undefined ? 0 : Math.min(remainingOutputAfterAudio, usage.imageOutput ?? remainingOutputAfterAudio);
 	usage.cost.input =
 		(rates.input * (usage.input - audioInputTokens) + (audioInputRate ?? 0) * audioInputTokens) / 1000000;
 	usage.cost.output =
