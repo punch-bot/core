@@ -43,27 +43,28 @@ const MAX_VIDEO_UPLOAD_SESSIONS = 10_000;
 // OpenAI Files API accepts expires_after.seconds in [3600, 2592000].
 const SESSION_VIDEO_UPLOAD_EXPIRY_SECONDS = 86_400;
 const EPHEMERAL_VIDEO_UPLOAD_EXPIRY_SECONDS = 3_600;
+// Re-upload shortly before the server-side file expires so a request never sends a dead file_id.
+const VIDEO_UPLOAD_EXPIRY_BUFFER_MS = 60_000;
 
 interface UploadedVideoEntry {
 	fileIdPromise: Promise<string>;
+	expiresAt: number;
 	deleteFile?: () => Promise<void>;
 	cleanedUp: boolean;
+	deleted: boolean;
 }
 
 const sessionVideoUploads = new Map<string, Map<string, UploadedVideoEntry>>();
 
+function deleteUploadedVideoOnce(entry: UploadedVideoEntry): void {
+	if (entry.deleted || !entry.deleteFile) return;
+	entry.deleted = true;
+	void entry.deleteFile().catch(() => {});
+}
+
 function deleteUploadedVideoEntry(entry: UploadedVideoEntry): void {
 	entry.cleanedUp = true;
-	if (entry.deleteFile) {
-		void entry.deleteFile().catch(() => {});
-		return;
-	}
-	void entry.fileIdPromise.then(
-		() => {
-			void entry.deleteFile?.().catch(() => {});
-		},
-		() => {},
-	);
+	deleteUploadedVideoOnce(entry);
 }
 
 function cleanupSessionVideoUploads(sessionId?: string): void {
@@ -175,6 +176,8 @@ async function uploadVideosForRequest(
 	const startUpload = (cacheKey: string, video: VideoContent): UploadedVideoEntry => {
 		const entry: UploadedVideoEntry = {
 			cleanedUp: false,
+			deleted: false,
+			expiresAt: Date.now() + expirySeconds * 1000,
 			fileIdPromise: Promise.resolve(""),
 		};
 		entry.fileIdPromise = (async () => {
@@ -200,10 +203,9 @@ async function uploadVideosForRequest(
 					onErrorResponse: (errorResponse) => options?.onResponse?.(errorResponse, model),
 				},
 			);
+			entry.expiresAt = Date.now() + expirySeconds * 1000;
 			entry.deleteFile = () => client.files.delete(uploaded.id).then(() => undefined);
-			if (entry.cleanedUp) {
-				void entry.deleteFile().catch(() => {});
-			}
+			if (entry.cleanedUp) deleteUploadedVideoOnce(entry);
 			return uploaded.id;
 		})();
 		entry.fileIdPromise.catch(() => {
@@ -213,18 +215,33 @@ async function uploadVideosForRequest(
 		return entry;
 	};
 
-	try {
-		await Promise.all(
-			videos.map(async (video) => {
-				const cacheKey = await hashVideoContent(model.baseUrl, video);
-				const entry = cache.get(cacheKey) ?? startUpload(cacheKey, video);
-				const fileId = await entry.fileIdPromise;
-				videoFileIds.set(video, fileId);
-			}),
-		);
-	} catch (error) {
+	// Hash all videos first so every upload entry is registered synchronously before awaiting settlement.
+	const hashedVideos = await Promise.all(
+		videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, video) })),
+	);
+	const now = Date.now();
+	const pending = hashedVideos.map(({ video, cacheKey }) => {
+		const existing = cache.get(cacheKey);
+		if (existing && now < existing.expiresAt - VIDEO_UPLOAD_EXPIRY_BUFFER_MS) {
+			return { video, entry: existing };
+		}
+		if (existing) {
+			cache.delete(cacheKey);
+			deleteUploadedVideoEntry(existing);
+		}
+		return { video, entry: startUpload(cacheKey, video) };
+	});
+
+	const settled = await Promise.allSettled(
+		pending.map(async ({ video, entry }) => {
+			const fileId = await entry.fileIdPromise;
+			videoFileIds.set(video, fileId);
+		}),
+	);
+	const rejected = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
+	if (rejected) {
 		cleanupEphemeral();
-		throw error;
+		throw rejected.reason;
 	}
 
 	return { videoFileIds, cleanupEphemeral };
@@ -616,6 +633,11 @@ function buildParams(
 			};
 		}
 		if (model.provider === "xai") params.include = ["reasoning.encrypted_content"];
+		// Stateless (`store: false`) video requests require encrypted reasoning from the first turn
+		// so follow-up turns can replay reasoning items alongside video_read items.
+		if (videoFileIds && videoFileIds.size > 0 && !params.include?.includes("reasoning.encrypted_content")) {
+			params.include = [...(params.include ?? []), "reasoning.encrypted_content"];
+		}
 	}
 
 	// Last so model and request sampling parameters override named request fields.

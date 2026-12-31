@@ -7,11 +7,14 @@ import {
 	FinishReason,
 	FunctionCallingConfigMode,
 	type GenerateContentResponsePromptFeedback,
+	type GenerateContentResponseUsageMetadata,
 	ThinkingLevel as GoogleSdkThinkingLevel,
+	MediaModality,
+	type ModalityTokenCount,
 	type Part,
 	type ThinkingConfig,
 } from "@google/genai";
-import { clampThinkingLevel } from "../models.ts";
+import { calculateCost, clampThinkingLevel } from "../models.ts";
 import type {
 	Api,
 	ImageContent,
@@ -23,6 +26,7 @@ import type {
 	ThinkingLevel,
 	Tool,
 	TranscriptContext,
+	Usage,
 } from "../types.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
@@ -606,6 +610,51 @@ export function mapStopReason(reason: FinishReason): StopReason {
 			throw new Error(`Unhandled stop reason: ${_exhaustive}`);
 		}
 	}
+}
+
+function sumModalityTokens(details: readonly ModalityTokenCount[] | undefined, modality: MediaModality): number {
+	if (!details) return 0;
+	let total = 0;
+	for (const entry of details) {
+		if (entry.modality === modality && entry.tokenCount) total += entry.tokenCount;
+	}
+	return total;
+}
+
+/** Convert Gemini `usageMetadata` to `Usage`, including per-modality audio token counts, and compute cost. */
+export function extractGoogleUsage<T extends GoogleApiType>(
+	model: Model<T>,
+	usageMetadata: GenerateContentResponseUsageMetadata,
+): Usage {
+	const cacheRead = usageMetadata.cachedContentTokenCount || 0;
+	const input = Math.max(0, (usageMetadata.promptTokenCount || 0) - cacheRead);
+	const output = (usageMetadata.candidatesTokenCount || 0) + (usageMetadata.thoughtsTokenCount || 0);
+	const audioCacheRead = Math.min(cacheRead, sumModalityTokens(usageMetadata.cacheTokensDetails, MediaModality.AUDIO));
+	const promptAudio = sumModalityTokens(usageMetadata.promptTokensDetails, MediaModality.AUDIO);
+	// `promptTokensDetails` includes cached tokens alongside promptTokenCount, so subtract cached audio.
+	const audioInput = Math.min(input, Math.max(0, promptAudio - audioCacheRead));
+	const audioOutput = Math.min(output, sumModalityTokens(usageMetadata.candidatesTokensDetails, MediaModality.AUDIO));
+
+	const usage: Usage = {
+		input,
+		output,
+		cacheRead,
+		cacheWrite: 0,
+		reasoning: usageMetadata.thoughtsTokenCount || 0,
+		...(audioInput > 0 ? { audioInput } : {}),
+		...(audioOutput > 0 ? { audioOutput } : {}),
+		...(audioCacheRead > 0 ? { audioCacheRead } : {}),
+		totalTokens: usageMetadata.totalTokenCount || 0,
+		cost: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			total: 0,
+		},
+	};
+	calculateCost(model, usage);
+	return usage;
 }
 
 /**

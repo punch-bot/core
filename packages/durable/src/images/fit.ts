@@ -25,10 +25,10 @@ export type FittedImage =
 	| { readonly kind: "fitted"; readonly image: ImageContent; readonly notes: readonly string[] }
 	| { readonly kind: "omitted"; readonly note: string };
 
+type FitImagesContentItem = TextContent | ImageContent | AudioContent | VideoContent;
+
 /** What `fitImages` did: nothing, or the content with its images fitted and notes for the model. */
-export type FittedImages<
-	TItem extends TextContent | ImageContent | AudioContent | VideoContent = TextContent | ImageContent,
-> =
+export type FittedImages<TItem extends FitImagesContentItem = TextContent | ImageContent> =
 	| { readonly kind: "unchanged" }
 	| { readonly kind: "fitted"; readonly content: TItem[]; readonly notes: readonly string[] };
 
@@ -68,12 +68,22 @@ function omitted(mimeType: string, reason: string): FittedImage {
  * `content` with each image fitted by `fitImage` (malformed base64 is left out as an image that cannot be prepared);
  * text stays where it is. `unchanged` when every image came back as it was.
  */
-export async function fitImages<TItem extends TextContent | ImageContent | AudioContent | VideoContent>(
-	content: readonly TItem[],
+export async function fitImages(
+	content: readonly (TextContent | ImageContent)[],
 	limits: ImageLimits,
 	processor: ImageProcessor,
-): Promise<FittedImages<TItem>> {
-	const fitted: TItem[] = [];
+): Promise<FittedImages<TextContent | ImageContent>>;
+export async function fitImages(
+	content: readonly FitImagesContentItem[],
+	limits: ImageLimits,
+	processor: ImageProcessor,
+): Promise<FittedImages<FitImagesContentItem>>;
+export async function fitImages(
+	content: readonly FitImagesContentItem[],
+	limits: ImageLimits,
+	processor: ImageProcessor,
+): Promise<FittedImages<FitImagesContentItem>> {
+	const fitted: FitImagesContentItem[] = [];
 	const notes: string[] = [];
 	let changed = false;
 	for (const item of content) {
@@ -89,7 +99,7 @@ export async function fitImages<TItem extends TextContent | ImageContent | Audio
 			fitted.push(item);
 		} else {
 			changed = true;
-			fitted.push(result.image as TItem);
+			fitted.push(result.image);
 			notes.push(...result.notes);
 		}
 	}

@@ -93,7 +93,7 @@ function replaceUnsupportedUserMedia(
 	return result;
 }
 
-function downgradeUnsupportedMedia<TApi extends Api>(messages: Message[], model: Model<TApi>): Message[] {
+export function downgradeUnsupportedMedia<TApi extends Api>(messages: Message[], model: Model<TApi>): Message[] {
 	const supported = {
 		image: model.input.includes("image"),
 		audio: model.input.includes("audio"),

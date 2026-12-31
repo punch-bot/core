@@ -513,6 +513,21 @@ export interface Usage {
 	 * providers that don't report the split.
 	 */
 	imageOutput?: number;
+	/**
+	 * Audio input tokens (uncached), when the provider reports a per-modality breakdown.
+	 * Subset of `input`; left undefined when the provider does not report it.
+	 */
+	audioInput?: number;
+	/**
+	 * Audio output tokens, when the provider reports a per-modality breakdown.
+	 * Subset of `output`; left undefined when the provider does not report it.
+	 */
+	audioOutput?: number;
+	/**
+	 * Cached audio input tokens, when the provider reports a per-modality breakdown.
+	 * Subset of `cacheRead`; left undefined when the provider does not report it.
+	 */
+	audioCacheRead?: number;
 	totalTokens: number;
 	cost: {
 		/** Catalog-derived input cost. */

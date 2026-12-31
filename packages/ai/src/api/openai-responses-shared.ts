@@ -82,28 +82,45 @@ function parseTextSignature(
 	return { id: signature };
 }
 
-function parsePcmSampleRate(mimeType: string): number | undefined {
-	if (!/^audio\/pcm(?:\s*;|$)/i.test(mimeType)) return undefined;
+const OPENAI_MAX_INLINE_AUDIO_URL_BYTES = 50 * 1024 * 1024;
+const OPENAI_PCM_MIN_SAMPLE_RATE = 8_000;
+const OPENAI_PCM_MAX_SAMPLE_RATE = 48_000;
+
+function parsePcmSampleRate(mimeType: string): { isPcm: boolean; sampleRate?: number } {
+	if (!/^audio\/pcm(?:\s*;|$)/i.test(mimeType)) return { isPcm: false };
 	const match = mimeType.match(/;\s*(?:sample_rate|rate)\s*=\s*(\d+)/i);
-	if (!match) return undefined;
+	if (!match) return { isPcm: true };
 	const rate = Number.parseInt(match[1], 10);
-	return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+	return { isPcm: true, sampleRate: Number.isFinite(rate) ? rate : undefined };
 }
 
 function convertResponsesAudio(item: AudioContent): ResponseInputContent {
-	const sampleRate = parsePcmSampleRate(item.mimeType);
-	if (sampleRate !== undefined) {
+	const pcm = parsePcmSampleRate(item.mimeType);
+	const audioUrl = pcm.isPcm ? `data:audio/pcm;base64,${item.data}` : `data:${item.mimeType};base64,${item.data}`;
+	if (audioUrl.length > OPENAI_MAX_INLINE_AUDIO_URL_BYTES) {
+		throw new Error(`Inline audio data URL exceeds OpenAI's 50 MiB limit (${audioUrl.length} bytes)`);
+	}
+	if (pcm.isPcm) {
+		if (
+			pcm.sampleRate === undefined ||
+			pcm.sampleRate < OPENAI_PCM_MIN_SAMPLE_RATE ||
+			pcm.sampleRate > OPENAI_PCM_MAX_SAMPLE_RATE
+		) {
+			throw new Error(
+				`OpenAI inline audio/pcm requires a sample rate between ${OPENAI_PCM_MIN_SAMPLE_RATE} and ${OPENAI_PCM_MAX_SAMPLE_RATE} Hz (got "${item.mimeType}")`,
+			);
+		}
 		// openai SDK 7.59 does not type the Responses audio_url/format shape yet.
 		return {
 			type: "input_audio",
-			audio_url: `data:audio/pcm;base64,${item.data}`,
-			format: { type: "audio/pcm", sample_rate: sampleRate },
+			audio_url: audioUrl,
+			format: { type: "audio/pcm", sample_rate: pcm.sampleRate },
 		} as unknown as ResponseInputContent;
 	}
 	// openai SDK 7.59 does not type the Responses audio_url shape yet.
 	return {
 		type: "input_audio",
-		audio_url: `data:${item.mimeType};base64,${item.data}`,
+		audio_url: audioUrl,
 	} as unknown as ResponseInputContent;
 }
 

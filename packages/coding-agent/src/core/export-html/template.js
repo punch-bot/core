@@ -1345,6 +1345,14 @@
                 }
                 html += '</div>';
               }
+              const media = content.filter(c => c.type === 'audio' || c.type === 'video');
+              if (media.length > 0) {
+                html += '<div class="message-media">';
+                for (const clip of media) {
+                  html += `<div class="media-badge">[${escapeHtml(clip.type)}: ${escapeHtml(clip.mimeType || 'unknown')}]</div>`;
+                }
+                html += '</div>';
+              }
             }
 
             if (text.trim()) {

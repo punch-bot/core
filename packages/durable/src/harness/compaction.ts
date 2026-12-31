@@ -437,10 +437,18 @@ export function serializeConversation(messages: readonly Message[]): string {
 	return parts.join("\n\n");
 }
 
-function contentText(content: string | readonly { readonly type: string; readonly text?: string }[]): string {
+function contentText(
+	content: string | readonly { readonly type: string; readonly text?: string; readonly mimeType?: string }[],
+): string {
 	if (typeof content === "string") return content;
 	return content
-		.flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : []))
+		.flatMap((block) => {
+			if (block.type === "text" && block.text !== undefined) return [block.text];
+			if (block.type === "audio" || block.type === "video") {
+				return [block.mimeType ? `[${block.type}: ${block.mimeType}]` : `[${block.type}]`];
+			}
+			return [];
+		})
 		.join("\n");
 }
 

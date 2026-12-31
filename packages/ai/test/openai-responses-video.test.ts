@@ -36,7 +36,7 @@ describe("openai-responses video upload and replay", () => {
 	it("uploads once per session with expiry, sends input_video_reference + video_read, replays video items, and deletes on cleanup", async () => {
 		const uploads: Array<{ purpose: string; anchor: string; seconds: string; filename: string }> = [];
 		const deletedIds: string[] = [];
-		const responsePayloads: Array<{ input: unknown[]; tools?: unknown[] }> = [];
+		const responsePayloads: Array<{ input: unknown[]; tools?: unknown[]; include?: unknown[] }> = [];
 
 		const videoReadCall = {
 			type: "video_read_call",
@@ -76,7 +76,11 @@ describe("openai-responses video upload and replay", () => {
 			}
 
 			if (urlStr.endsWith("/responses") && method === "POST") {
-				const payload = JSON.parse(String(init?.body)) as { input: unknown[]; tools?: unknown[] };
+				const payload = JSON.parse(String(init?.body)) as {
+					input: unknown[];
+					tools?: unknown[];
+					include?: unknown[];
+				};
 				responsePayloads.push(payload);
 				const turn = responsePayloads.length;
 				if (turn === 1) {
@@ -170,6 +174,7 @@ describe("openai-responses video upload and replay", () => {
 			{ purpose: "user_data", anchor: "created_at", seconds: "86400", filename: "video.mp4" },
 		]);
 		expect(responsePayloads[0]?.tools).toContainEqual({ type: "video_read", execution: "server" });
+		expect(responsePayloads[0]?.include).toContain("reasoning.encrypted_content");
 		expect(responsePayloads[0]?.input).toEqual([
 			{
 				role: "user",

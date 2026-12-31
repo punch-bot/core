@@ -220,6 +220,9 @@ function applyModelOverride(model: Model<Api>, override: ModelsJsonModelOverride
 					cacheRead: override.cost.cacheRead ?? model.cost.cacheRead,
 					cacheWrite: override.cost.cacheWrite ?? model.cost.cacheWrite,
 					imageOutput: override.cost.imageOutput ?? model.cost.imageOutput,
+					audioInput: override.cost.audioInput ?? model.cost.audioInput,
+					audioOutput: override.cost.audioOutput ?? model.cost.audioOutput,
+					audioCacheRead: override.cost.audioCacheRead ?? model.cost.audioCacheRead,
 					tiers: override.cost.tiers ?? model.cost.tiers,
 				}
 			: model.cost,

@@ -1,9 +1,11 @@
+import { MediaModality } from "@google/genai";
 import { describe, expect, it } from "vitest";
 import { stream as streamAnthropic } from "../src/api/anthropic-messages.ts";
 import { stream as streamGoogleInteractions } from "../src/api/google-interactions.ts";
-import { convertMessages as convertGoogleMessages } from "../src/api/google-shared.ts";
+import { convertMessages as convertGoogleMessages, extractGoogleUsage } from "../src/api/google-shared.ts";
 import { stream as streamOpenAICompletions } from "../src/api/openai-completions.ts";
 import { convertResponsesMessages } from "../src/api/openai-responses-shared.ts";
+import { stream as streamPiMessages } from "../src/api/pi-messages.ts";
 import {
 	transformMessages,
 	UNSUPPORTED_USER_AUDIO_PLACEHOLDER,
@@ -221,6 +223,80 @@ describe("media input adapters", () => {
 				],
 			},
 		]);
+
+		let piPayload: { context?: { messages?: unknown[] } } | undefined;
+		const piModel = fixtureModel({
+			api: "pi-messages",
+			provider: "radius",
+			id: "text-only-gateway",
+			baseUrl: "https://radius.example/v1",
+			input: ["text"],
+		});
+		await streamPiMessages(piModel, context, {
+			apiKey: "test",
+			fetch: async (_url, init) => {
+				piPayload = JSON.parse(String(init?.body)) as { context?: { messages?: unknown[] } };
+				return new Response("", { status: 500 });
+			},
+		}).result();
+		expect(piPayload?.context?.messages).toEqual([
+			expect.objectContaining({
+				role: "user",
+				content: [
+					{ type: "text", text: UNSUPPORTED_USER_AUDIO_PLACEHOLDER },
+					{ type: "text", text: UNSUPPORTED_USER_VIDEO_PLACEHOLDER },
+				],
+			}),
+		]);
+	});
+
+	it("validates OpenAI inline PCM sample rate range", () => {
+		const model = fixtureModel({
+			api: "openai-responses",
+			provider: "openai",
+			id: "gpt-6.3-astra",
+			input: ["text", "image", "audio"],
+		});
+		const badContext = normalizeContext({
+			messages: [
+				{
+					role: "user",
+					content: [{ type: "audio", data: "AAAA", mimeType: "audio/pcm;rate=4000" }],
+					timestamp: 0,
+				},
+			],
+		});
+		expect(() => convertResponsesMessages(model, badContext, new Set(["openai"]))).toThrow(/8000 and 48000/);
+	});
+
+	it("prices Gemini audio input and cached audio tokens at modality-specific rates", () => {
+		const model = fixtureModel<"google-generative-ai">({
+			api: "google-generative-ai",
+			provider: "google",
+			id: "gemini-3-flash-preview",
+			input: ["text", "image", "audio", "video"],
+			cost: { input: 0.5, output: 3, cacheRead: 0.05, cacheWrite: 0, audioInput: 1, audioCacheRead: 0.1 },
+		});
+		const usage = extractGoogleUsage(model, {
+			promptTokenCount: 2_000_000,
+			cachedContentTokenCount: 500_000,
+			candidatesTokenCount: 100_000,
+			totalTokenCount: 2_100_000,
+			promptTokensDetails: [
+				{ modality: MediaModality.TEXT, tokenCount: 1_000_000 },
+				{ modality: MediaModality.AUDIO, tokenCount: 1_000_000 },
+			],
+			cacheTokensDetails: [
+				{ modality: MediaModality.TEXT, tokenCount: 250_000 },
+				{ modality: MediaModality.AUDIO, tokenCount: 250_000 },
+			],
+		});
+		// Uncached input: 750k text @ $0.50/M ($0.375) + 750k audio @ $1.00/M ($0.75) = $1.125
+		// Cached input: 250k text @ $0.05/M ($0.0125) + 250k audio @ $0.10/M ($0.025) = $0.0375
+		expect(usage.audioInput).toBe(750_000);
+		expect(usage.audioCacheRead).toBe(250_000);
+		expect(usage.cost.input).toBeCloseTo(1.125, 6);
+		expect(usage.cost.cacheRead).toBeCloseTo(0.0375, 6);
 	});
 });
 
