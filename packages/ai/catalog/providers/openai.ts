@@ -99,7 +99,7 @@ export default defineProvider({
 		modelsDevModels(ctx, "openai", {
 			api: "openai-responses",
 			baseUrl: BASE_URL,
-			// Audio models are only served on Chat Completions.
+			// Dedicated gpt-audio* models are only served on Chat Completions; multimodal audio (e.g. gpt-6.3-astra) runs on Responses.
 			protocol: "responses",
 			include: (source) => !UNSUPPORTED_MODEL_IDS.has(source.id),
 			map: correctUpstream,

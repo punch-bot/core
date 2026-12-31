@@ -154,14 +154,30 @@ async function uploadVideosForRequest(
 	client: OpenAI,
 	options: OpenAIResponsesOptions | undefined,
 	requestOptions: { signal?: AbortSignal; timeout?: number; maxRetries: number },
-): Promise<{ videoFileIds: Map<VideoContent, string>; cleanupEphemeral: () => void }> {
+): Promise<{
+	videoFileIds: Map<VideoContent, string>;
+	videoHashToFileId: Map<string, string>;
+	videoFileIdToHash: Map<string, string>;
+	cleanupEphemeral: () => void;
+}> {
 	const videoFileIds = new Map<VideoContent, string>();
+	const videoHashToFileId = new Map<string, string>();
+	const videoFileIdToHash = new Map<string, string>();
 	if (!model.input.includes("video")) {
-		return { videoFileIds, cleanupEphemeral: () => {} };
+		return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral: () => {} };
 	}
 	const videos = collectUserVideos(context);
 	if (videos.length === 0) {
-		return { videoFileIds, cleanupEphemeral: () => {} };
+		return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral: () => {} };
+	}
+
+	// Hash all videos before touching sessionVideoUploads so a concurrent cleanupSessionResources()
+	// during hashing cannot detach the map before upload entries are registered.
+	const hashedVideos = await Promise.all(
+		videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, video) })),
+	);
+	if (options?.signal?.aborted) {
+		throw new Error("Request was aborted");
 	}
 
 	const sessionId = options?.sessionId;
@@ -215,27 +231,25 @@ async function uploadVideosForRequest(
 		return entry;
 	};
 
-	// Hash all videos first so every upload entry is registered synchronously before awaiting settlement.
-	const hashedVideos = await Promise.all(
-		videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, video) })),
-	);
 	const now = Date.now();
 	const pending = hashedVideos.map(({ video, cacheKey }) => {
 		const existing = cache.get(cacheKey);
 		if (existing && now < existing.expiresAt - VIDEO_UPLOAD_EXPIRY_BUFFER_MS) {
-			return { video, entry: existing };
+			return { video, cacheKey, entry: existing };
 		}
 		if (existing) {
 			cache.delete(cacheKey);
 			deleteUploadedVideoEntry(existing);
 		}
-		return { video, entry: startUpload(cacheKey, video) };
+		return { video, cacheKey, entry: startUpload(cacheKey, video) };
 	});
 
 	const settled = await Promise.allSettled(
-		pending.map(async ({ video, entry }) => {
+		pending.map(async ({ video, cacheKey, entry }) => {
 			const fileId = await entry.fileIdPromise;
 			videoFileIds.set(video, fileId);
+			videoHashToFileId.set(cacheKey, fileId);
+			videoFileIdToHash.set(fileId, cacheKey);
 		}),
 	);
 	const rejected = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
@@ -244,7 +258,7 @@ async function uploadVideosForRequest(
 		throw rejected.reason;
 	}
 
-	return { videoFileIds, cleanupEphemeral };
+	return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral };
 }
 
 /**
@@ -412,7 +426,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
 				maxRetries: 0,
 			};
-			const { videoFileIds, cleanupEphemeral } = await uploadVideosForRequest(
+			const { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral } = await uploadVideosForRequest(
 				model,
 				normalizedContext,
 				client,
@@ -428,6 +442,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				grammarToolInputProperties,
 				configurationUpdateEffort,
 				videoFileIds,
+				videoHashToFileId,
 			);
 			const nextParams = await options?.onPayload?.(params, model);
 			if (nextParams !== undefined) {
@@ -449,6 +464,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				onProviderStreamEvent: options?.onProviderStreamEvent,
 				serviceTier: options?.serviceTier,
 				grammarToolInputProperties,
+				videoFileIdToHash,
 				inferLongCacheWrite1h: isOpenCodeGoModel(model) && params.prompt_cache_retention === "24h",
 				applyServiceTierPricing: (usage, serviceTier) => applyServiceTierPricing(usage, serviceTier, model),
 			});
@@ -564,6 +580,7 @@ function buildParams(
 	grammarToolInputProperties: ReadonlyMap<string, string>,
 	configurationUpdateEffort: string | undefined,
 	videoFileIds?: ReadonlyMap<VideoContent, string>,
+	videoHashToFileId?: ReadonlyMap<string, string>,
 ) {
 	const { input, requestTools } = prepareResponsesPrompt(model, context, OPENAI_TOOL_CALL_PROVIDERS, {
 		grammarToolInputProperties,
@@ -576,6 +593,7 @@ function buildParams(
 		},
 		configurationUpdateEffort,
 		videoFileIds,
+		videoHashToFileId,
 	});
 
 	const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);

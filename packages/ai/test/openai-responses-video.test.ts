@@ -44,6 +44,7 @@ describe("openai-responses video upload and replay", () => {
 			call_id: "call_vid_1",
 			execution: "server",
 			status: "completed",
+			file_id: "file_vid_1",
 			arguments: { start_time: 0, end_time: 5 },
 		};
 		const videoReadOutput = {
@@ -209,6 +210,31 @@ describe("openai-responses video upload and replay", () => {
 		cleanupSessionResources("sess-video-1");
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(deletedIds).toEqual(["file_vid_1"]);
+
+		// A third turn after session cleanup/restart re-uploads as file_vid_2 and remaps file_id on replayed video_read_call.
+		const thirdReply = await stream(
+			videoModel,
+			normalizeContext({
+				messages: [
+					userTurn1,
+					firstReply,
+					{ role: "user", content: "Where did it land?", timestamp: 2 },
+					secondReply,
+					{ role: "user", content: "Check again.", timestamp: 3 },
+				],
+			}),
+			{
+				apiKey: "sk-test",
+				sessionId: "sess-video-1",
+				fetch,
+				maxRetries: 0,
+			},
+		).result();
+
+		expect(thirdReply.stopReason).toBe("stop");
+		expect(uploads).toHaveLength(2);
+		expect(responsePayloads[2]?.input).toContainEqual({ ...videoReadCall, file_id: "file_vid_2" });
+		expect(responsePayloads[2]?.input).toContainEqual(videoReadOutput);
 	});
 
 	it("cleans up ephemeral video uploads immediately when no sessionId is provided", async () => {

@@ -159,6 +159,8 @@ export interface OpenAIResponsesStreamOptions {
 	onProviderStreamEvent?: StreamOptions["onProviderStreamEvent"];
 	serviceTier?: ResponseCreateParamsStreaming["service_tier"];
 	grammarToolInputProperties?: ReadonlyMap<string, string>;
+	/** Maps uploaded video `file_id` -> content hash so server video items can remap file IDs after expiry/restart. */
+	videoFileIdToHash?: ReadonlyMap<string, string>;
 	inferLongCacheWrite1h?: boolean;
 	resolveServiceTier?: (
 		responseServiceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
@@ -192,6 +194,8 @@ export interface ConvertResponsesMessagesOptions {
 	 * Present only when the caller uploaded videos for OpenAI's server-side `video_read` tool.
 	 */
 	videoFileIds?: ReadonlyMap<VideoContent, string>;
+	/** Maps video content hash -> current request's uploaded `file_id` for remapping replayed video items. */
+	videoHashToFileId?: ReadonlyMap<string, string>;
 }
 
 export interface ConvertResponsesToolsOptions {
@@ -436,8 +440,8 @@ function renderResponsesTranscript<TApi extends Api>(
 			for (const block of msg.content) {
 				if (block.type === "thinking") {
 					if (block.thinkingSignature) {
-						const reasoningItem = JSON.parse(block.thinkingSignature) as ResponseReasoningItem;
-						output.push(reasoningItem);
+						const replayedItem = decodeReplayItem(block.thinkingSignature, options?.videoHashToFileId);
+						output.push(replayedItem);
 					}
 				} else if (block.type === "text") {
 					const textBlock = block as TextContent;
@@ -618,6 +622,89 @@ type ToolCallOutputSlot = Extract<ResponsesOutputSlot, { type: "toolCall" }>;
 function isServerVideoOutputItem(item: ResponseOutputItem): boolean {
 	const type = (item as { type?: unknown }).type;
 	return typeof type === "string" && type.startsWith("video_");
+}
+
+interface WrappedServerVideoItem {
+	v: 1;
+	piVideoItem: ResponseInputItem;
+	fileIdHashes: Record<string, string>;
+}
+
+function collectReferencedFileIdHashes(
+	value: unknown,
+	fileIdToHash: ReadonlyMap<string, string>,
+	result: Record<string, string>,
+): void {
+	if (Array.isArray(value)) {
+		for (const entry of value) collectReferencedFileIdHashes(entry, fileIdToHash, result);
+		return;
+	}
+	if (typeof value !== "object" || value === null) return;
+	for (const [key, entry] of Object.entries(value)) {
+		if (key === "file_id" && typeof entry === "string") {
+			const hash = fileIdToHash.get(entry);
+			if (hash) result[entry] = hash;
+		} else {
+			collectReferencedFileIdHashes(entry, fileIdToHash, result);
+		}
+	}
+}
+
+function remapFileIds(value: unknown, replacements: ReadonlyMap<string, string>): unknown {
+	if (Array.isArray(value)) {
+		return value.map((entry) => remapFileIds(entry, replacements));
+	}
+	if (typeof value !== "object" || value === null) return value;
+	const remapped: Record<string, unknown> = {};
+	for (const [key, entry] of Object.entries(value)) {
+		if (key === "file_id" && typeof entry === "string" && replacements.has(entry)) {
+			remapped[key] = replacements.get(entry);
+		} else {
+			remapped[key] = remapFileIds(entry, replacements);
+		}
+	}
+	return remapped;
+}
+
+function encodeServerVideoItem(
+	item: ResponseOutputItem,
+	videoFileIdToHash: ReadonlyMap<string, string> | undefined,
+): string {
+	if (!videoFileIdToHash || videoFileIdToHash.size === 0) return JSON.stringify(item);
+	const fileIdHashes: Record<string, string> = {};
+	collectReferencedFileIdHashes(item, videoFileIdToHash, fileIdHashes);
+	if (Object.keys(fileIdHashes).length === 0) return JSON.stringify(item);
+	const wrapped: WrappedServerVideoItem = {
+		v: 1,
+		piVideoItem: item as unknown as ResponseInputItem,
+		fileIdHashes,
+	};
+	return JSON.stringify(wrapped);
+}
+
+function decodeReplayItem(
+	signature: string,
+	videoHashToFileId: ReadonlyMap<string, string> | undefined,
+): ResponseInputItem {
+	const parsed = JSON.parse(signature) as ResponseInputItem | WrappedServerVideoItem;
+	if (
+		typeof parsed === "object" &&
+		parsed !== null &&
+		"piVideoItem" in parsed &&
+		parsed.v === 1 &&
+		typeof parsed.fileIdHashes === "object" &&
+		parsed.fileIdHashes !== null
+	) {
+		if (!videoHashToFileId || videoHashToFileId.size === 0) return parsed.piVideoItem;
+		const replacements = new Map<string, string>();
+		for (const [oldFileId, hash] of Object.entries(parsed.fileIdHashes)) {
+			const currentFileId = videoHashToFileId.get(hash);
+			if (currentFileId && currentFileId !== oldFileId) replacements.set(oldFileId, currentFileId);
+		}
+		if (replacements.size === 0) return parsed.piVideoItem;
+		return remapFileIds(parsed.piVideoItem, replacements) as ResponseInputItem;
+	}
+	return parsed as ResponseReasoningItem;
 }
 
 export async function processResponsesStream<TApi extends Api>(
@@ -891,7 +978,7 @@ export async function processResponsesStream<TApi extends Api>(
 				});
 				outputSlots.delete(event.output_index);
 			} else if (isServerVideoOutputItem(item) && slot?.type === "thinking") {
-				slot.block.thinkingSignature = JSON.stringify(item);
+				slot.block.thinkingSignature = encodeServerVideoItem(item, options?.videoFileIdToHash);
 				stream.push({
 					type: "thinking_end",
 					contentIndex: slot.contentIndex,

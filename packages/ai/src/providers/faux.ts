@@ -178,7 +178,10 @@ function contentToText(content: string | Array<TextContent | ImageContent | Audi
 			if (block.type === "text") {
 				return block.text;
 			}
-			return `[${block.type}:${block.mimeType}:${block.data.length}]`;
+			if (block.type === "image") {
+				return `[image:${block.mimeType}:${block.data.length}]`;
+			}
+			return `[${block.type}:${block.mimeType}]`;
 		})
 		.join("\n");
 }
