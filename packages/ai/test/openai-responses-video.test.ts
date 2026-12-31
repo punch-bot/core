@@ -235,6 +235,29 @@ describe("openai-responses video upload and replay", () => {
 		expect(uploads).toHaveLength(2);
 		expect(responsePayloads[2]?.input).toContainEqual({ ...videoReadCall, file_id: "file_vid_2" });
 		expect(responsePayloads[2]?.input).toContainEqual(videoReadOutput);
+
+		// If compaction drops the originating user video, unresolved video call + paired output are omitted.
+		const fourthReply = await stream(
+			videoModel,
+			normalizeContext({
+				messages: [
+					{ role: "user", content: "Summary of earlier clip.", timestamp: 1 },
+					firstReply,
+					{ role: "user", content: "Continue without the clip.", timestamp: 4 },
+				],
+			}),
+			{
+				apiKey: "sk-test",
+				sessionId: "sess-video-2",
+				fetch,
+				maxRetries: 0,
+			},
+		).result();
+
+		expect(fourthReply.stopReason).toBe("stop");
+		expect(responsePayloads[3]?.input.some((item) => (item as { type?: string }).type?.startsWith("video_"))).toBe(
+			false,
+		);
 	});
 
 	it("cleans up ephemeral video uploads immediately when no sessionId is provided", async () => {

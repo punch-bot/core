@@ -437,11 +437,16 @@ function renderResponsesTranscript<TApi extends Api>(
 			const isDifferentModel = isSameProviderAndApi && assistantMsg.model !== model.id;
 			let textBlockIndex = 0;
 
+			const droppedVideoCallIds = new Set<string>();
 			for (const block of msg.content) {
 				if (block.type === "thinking") {
 					if (block.thinkingSignature) {
-						const replayedItem = decodeReplayItem(block.thinkingSignature, options?.videoHashToFileId);
-						output.push(replayedItem);
+						const replayedItem = decodeReplayItem(
+							block.thinkingSignature,
+							options?.videoHashToFileId,
+							droppedVideoCallIds,
+						);
+						if (replayedItem) output.push(replayedItem);
 					}
 				} else if (block.type === "text") {
 					const textBlock = block as TextContent;
@@ -685,7 +690,8 @@ function encodeServerVideoItem(
 function decodeReplayItem(
 	signature: string,
 	videoHashToFileId: ReadonlyMap<string, string> | undefined,
-): ResponseInputItem {
+	droppedVideoCallIds: Set<string>,
+): ResponseInputItem | undefined {
 	const parsed = JSON.parse(signature) as ResponseInputItem | WrappedServerVideoItem;
 	if (
 		typeof parsed === "object" &&
@@ -695,14 +701,25 @@ function decodeReplayItem(
 		typeof parsed.fileIdHashes === "object" &&
 		parsed.fileIdHashes !== null
 	) {
-		if (!videoHashToFileId || videoHashToFileId.size === 0) return parsed.piVideoItem;
 		const replacements = new Map<string, string>();
 		for (const [oldFileId, hash] of Object.entries(parsed.fileIdHashes)) {
-			const currentFileId = videoHashToFileId.get(hash);
-			if (currentFileId && currentFileId !== oldFileId) replacements.set(oldFileId, currentFileId);
+			const currentFileId = videoHashToFileId?.get(hash);
+			// If the originating user video was compacted/removed from the transcript, its file_id may be
+			// expired or deleted; drop the call and record its call_id so its paired output is dropped too.
+			if (!currentFileId) {
+				const callId = (parsed.piVideoItem as { call_id?: unknown }).call_id;
+				if (typeof callId === "string") droppedVideoCallIds.add(callId);
+				return undefined;
+			}
+			if (currentFileId !== oldFileId) replacements.set(oldFileId, currentFileId);
 		}
 		if (replacements.size === 0) return parsed.piVideoItem;
 		return remapFileIds(parsed.piVideoItem, replacements) as ResponseInputItem;
+	}
+	const callId = (parsed as { call_id?: unknown }).call_id;
+	const itemType = (parsed as { type?: unknown }).type;
+	if (typeof itemType === "string" && itemType.startsWith("video_") && typeof callId === "string") {
+		if (droppedVideoCallIds.has(callId)) return undefined;
 	}
 	return parsed as ResponseReasoningItem;
 }
