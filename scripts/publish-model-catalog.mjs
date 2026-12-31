@@ -30,7 +30,7 @@ const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const INDEX_CACHE_CONTROL = "no-store";
 const REQUIRED_PROVIDERS = ["anthropic", "openai", "openrouter"];
 const MINIMUM_MODEL_COUNT = 500;
-const MODEL_TYPES = ["chat", "image", "classifier"];
+const MODEL_TYPES = ["chat", "image", "classifier", "realtime"];
 
 function parseArgs(args) {
 	const options = {
@@ -113,6 +113,7 @@ function validateBundle(inputDir) {
 	let modelCount = 0;
 	let imageModelCount = 0;
 	let classifierModelCount = 0;
+	let realtimeModelCount = 0;
 	for (const providerId of providerIds) {
 		const providerModels = allModels[providerId];
 		if (!Array.isArray(providerModels)) throw new Error(`Full provider catalog must be an array: ${providerId}`);
@@ -133,7 +134,8 @@ function validateBundle(inputDir) {
 			identities.add(identity);
 			if (model.type === "chat") modelCount++;
 			else if (model.type === "image") imageModelCount++;
-			else classifierModelCount++;
+			else if (model.type === "classifier") classifierModelCount++;
+			else realtimeModelCount++;
 		}
 
 		// The legacy variant must be exactly the chat projection of the full catalog.
@@ -169,7 +171,8 @@ function validateBundle(inputDir) {
 		chatModelCount: modelCount,
 		imageModelCount,
 		classifierModelCount,
-		totalModelCount: modelCount + imageModelCount + classifierModelCount,
+		realtimeModelCount,
+		totalModelCount: modelCount + imageModelCount + classifierModelCount + realtimeModelCount,
 		revision: `sha256-${digest}`,
 	};
 }
@@ -245,6 +248,7 @@ function buildIndex(existingIndex, publication) {
 		chatModelCount: publication.chatModelCount,
 		imageModelCount: publication.imageModelCount,
 		classifierModelCount: publication.classifierModelCount,
+		realtimeModelCount: publication.realtimeModelCount,
 		totalModelCount: publication.totalModelCount,
 		modelTypes: publication.modelTypes,
 	};
@@ -274,6 +278,7 @@ async function main() {
 		chatModelCount: bundle.chatModelCount,
 		imageModelCount: bundle.imageModelCount,
 		classifierModelCount: bundle.classifierModelCount,
+		realtimeModelCount: bundle.realtimeModelCount,
 		totalModelCount: bundle.totalModelCount,
 		/** Types present in the `.all` variant of this revision. */
 		modelTypes: MODEL_TYPES,

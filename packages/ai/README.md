@@ -1083,6 +1083,7 @@ import { builtinModels } from '@punch-bot/ai/providers/all';
 
 const models = builtinModels();
 const model = models.getModelOfType('realtime', 'google', 'gemini-live-1')!;
+const controller = new AbortController();
 const session = await models.connectRealtime(
   model,
   {
@@ -1150,7 +1151,7 @@ The `google` provider exposes `BidiGenerateContent` realtime models from models.
 
 ### Testing and runnable example
 
-- `fauxRealtimeProvider()` registers a local fake realtime provider for deterministic offline tests.
+- `fauxRealtimeProvider()` creates a local fake realtime provider for deterministic offline tests; register its returned provider with `models.setProvider(faux.provider)`.
 - `packages/ai/examples/realtime-voice.ts` demonstrates sending a 16 kHz mono PCM/WAV file to `gemini-live-1` and saving the 24 kHz WAV reply. It requires `--api-key <key>` on the command line and refuses to run without it.
 
 ## Thinking/Reasoning

@@ -266,8 +266,12 @@ export async function connectRealtime(
 	const client = new GoogleGenAI({ apiKey, httpOptions });
 
 	const rawMaxAudioBytes = options?.maxReconnectAudioBufferBytes ?? DEFAULT_MAX_RECONNECT_AUDIO_BUFFER_BYTES;
+	const finiteMaxAudioBytes =
+		Number.isFinite(rawMaxAudioBytes) && rawMaxAudioBytes > 0
+			? Math.floor(rawMaxAudioBytes)
+			: DEFAULT_MAX_RECONNECT_AUDIO_BUFFER_BYTES;
 	// Align to 2-byte PCM16 sample boundary.
-	const maxAudioBufferBytes = Math.max(2, rawMaxAudioBytes - (rawMaxAudioBytes % 2));
+	const maxAudioBufferBytes = Math.max(2, finiteMaxAudioBytes - (finiteMaxAudioBytes % 2));
 
 	const useRealtimeText = usesRealtimeTextAndSystemHistory(model.id);
 	const initialMessages = context.messages ?? [];
@@ -683,8 +687,32 @@ export async function connectRealtime(
 		}
 	};
 
-	// Establish initial connection before returning the session.
-	const initial = await openConnection(undefined);
+	// Establish initial connection before returning the session, aborting promptly if signal fires mid-connect.
+	const connectPromise = openConnection(undefined);
+	let initial: Awaited<ReturnType<typeof openConnection>>;
+	if (options?.signal) {
+		const signal = options.signal;
+		let onConnectAbort: (() => void) | undefined;
+		try {
+			initial = await Promise.race([
+				connectPromise,
+				new Promise<never>((_resolve, reject) => {
+					onConnectAbort = () => reject(new Error("Realtime session aborted during connect"));
+					signal.addEventListener("abort", onConnectAbort, { once: true });
+				}),
+			]);
+		} catch (error) {
+			void connectPromise.then(
+				(late) => closeSocketSilently(late.session),
+				() => {},
+			);
+			throw error;
+		} finally {
+			if (onConnectAbort) signal.removeEventListener("abort", onConnectAbort);
+		}
+	} else {
+		initial = await connectPromise;
+	}
 	if (options?.signal?.aborted) {
 		closeSocketSilently(initial.session);
 		throw new Error("Realtime session aborted during connect");

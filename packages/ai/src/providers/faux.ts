@@ -872,7 +872,16 @@ export function fauxRealtimeProvider(options: FauxRealtimeProviderOptions = {}):
 		};
 		sessions.push(controller);
 		events.push({ type: "ready" });
-		await onConnect?.(controller);
+		try {
+			await onConnect?.(controller);
+		} catch (error) {
+			finish("error", error instanceof Error ? error.message : String(error));
+			throw error;
+		}
+		if (connectOptions?.signal?.aborted) {
+			finish("aborted", "Session aborted");
+			throw new Error("Realtime session aborted during connect");
+		}
 
 		const session: RealtimeSession = {
 			sendAudio(pcm: Uint8Array): void {

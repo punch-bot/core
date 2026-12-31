@@ -55,8 +55,12 @@ export class RealtimeEventQueue implements AsyncIterable<RealtimeEvent> {
 	}
 
 	[Symbol.asyncIterator](): AsyncIterator<RealtimeEvent> {
+		let returned = false;
 		return {
 			next: (): Promise<IteratorResult<RealtimeEvent>> => {
+				if (returned) {
+					return Promise.resolve({ value: undefined, done: true });
+				}
 				if (this.items.length > 0) {
 					return Promise.resolve({ value: this.items.shift()!, done: false });
 				}
@@ -68,6 +72,7 @@ export class RealtimeEventQueue implements AsyncIterable<RealtimeEvent> {
 				});
 			},
 			return: (): Promise<IteratorResult<RealtimeEvent>> => {
+				returned = true;
 				this.onReturn();
 				return Promise.resolve({ value: undefined, done: true });
 			},

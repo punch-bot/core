@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { extractLiveUsage } from "../src/api/google-live.ts";
 import { MODELS, REALTIME_MODELS } from "../src/models.generated.ts";
 import { createModels, ModelsError } from "../src/models.ts";
+import { getAllBuiltinModels, getBuiltinRealtimeModels } from "../src/providers/all.ts";
 import { fauxRealtimeProvider } from "../src/providers/faux.ts";
 import { googleProvider } from "../src/providers/google.ts";
 import type { RealtimeEvent, RealtimeModel } from "../src/types.ts";
@@ -196,6 +197,8 @@ describe("realtime model catalog", () => {
 			expect(Object.hasOwn(MODELS.google, model.id)).toBe(false);
 		}
 		expect(Object.hasOwn(REALTIME_MODELS.google, "gemini-live-duplex-1")).toBe(false);
+		expect(getBuiltinRealtimeModels("google").length).toBe(realtimeModels.length);
+		expect(getAllBuiltinModels("google").some((m) => m.type === "realtime")).toBe(true);
 	});
 
 	it("rejects non-realtime models in connectRealtime and non-chat models in stream", async () => {
@@ -289,6 +292,30 @@ describe("fauxRealtimeProvider", () => {
 			done: false,
 		});
 		expect(await iter.next()).toEqual({ value: undefined, done: true });
+	});
+
+	it("returns done immediately on next() after return(), and rejects on abort/error during async onConnect", async () => {
+		const faux = fauxRealtimeProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+
+		const session = await models.connectRealtime(faux.getModel(), {});
+		const iter = session[Symbol.asyncIterator]();
+		await iter.return?.();
+		expect(await iter.next()).toEqual({ value: undefined, done: true });
+
+		const abort = new AbortController();
+		faux.setOnConnect(async () => {
+			abort.abort();
+		});
+		await expect(models.connectRealtime(faux.getModel(), {}, { signal: abort.signal })).rejects.toThrow(
+			/aborted during connect/,
+		);
+
+		faux.setOnConnect(async () => {
+			throw new Error("boom on connect");
+		});
+		await expect(models.connectRealtime(faux.getModel(), {})).rejects.toThrow("boom on connect");
 	});
 });
 
@@ -605,6 +632,14 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 	it("waits for a safe resumption handle when GoAway arrives while resumable is false and prunes early cancellations", async () => {
 		const setups: Array<Record<string, unknown>> = [];
 		const socket2Messages: Array<Record<string, unknown>> = [];
+		let onSocket2Setup!: () => void;
+		const socket2SetupReceived = new Promise<void>((resolve) => {
+			onSocket2Setup = resolve;
+		});
+		let releaseSocket2SetupComplete!: () => void;
+		const socket2SetupGate = new Promise<void>((resolve) => {
+			releaseSocket2SetupComplete = resolve;
+		});
 		server = await startFakeLiveServer((client, index) => {
 			onClientMessage(client, (msg) => {
 				if (msg.setup) {
@@ -621,14 +656,15 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 							client.sendJson({
 								sessionResumptionUpdate: { resumable: true, newHandle: "fresh-safe-handle-2" },
 							});
-						}, 30);
+						}, 20);
 					} else {
-						setTimeout(() => {
+						onSocket2Setup();
+						void socket2SetupGate.then(() => {
 							// Deliver setupComplete and an early cancellation together before connect() resolves.
 							client.sendJson({ setupComplete: {} });
 							client.sendJson({ toolCallCancellation: { ids: ["tc-pruned"] } });
 							client.sendJson({ serverContent: { turnComplete: true } });
-						}, 40);
+						});
 					}
 					return;
 				}
@@ -678,9 +714,11 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 		for await (const event of session) {
 			events.push(event);
 			if (event.type === "tool_call") {
-				// Wait until fresh-safe-handle-2 starts reconnect, then send a tool result that gets pruned on socket 2.
-				await new Promise((resolve) => setTimeout(resolve, 45));
+				// Synchronize deterministically: enqueue tool result while socket 2 is connecting,
+				// then release setupComplete + toolCallCancellation.
+				await socket2SetupReceived;
 				session.sendToolResult("tc-pruned", "should-be-pruned");
+				releaseSocket2SetupComplete();
 			} else if (event.type === "turn_end") {
 				session.close();
 			}
@@ -789,6 +827,78 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 		expect(events.filter((e) => e.type === "turn_end")).toHaveLength(1);
 		expect(events.some((e) => e.type === "error" && e.error.message.includes("drop 3 loop"))).toBe(true);
 		expect(events.at(-1)).toMatchObject({ type: "closed", reason: "error" });
+	});
+
+	it("aborts promptly when AbortSignal fires during initial connect and enforces default cap when buffer limit is NaN", async () => {
+		let mode: "hang" | "overflow" = "hang";
+		let onSocket2Setup!: () => void;
+		const socket2SetupReceived = new Promise<void>((resolve) => {
+			onSocket2Setup = resolve;
+		});
+		let releaseSocket2!: () => void;
+		const socket2Gate = new Promise<void>((resolve) => {
+			releaseSocket2 = resolve;
+		});
+		server = await startFakeLiveServer((client, index) => {
+			onClientMessage(client, (msg) => {
+				if (mode === "hang") return;
+				if (!msg.setup) return;
+				if (index === 1) {
+					client.sendJson({ setupComplete: {} });
+					client.sendJson({ sessionResumptionUpdate: { resumable: true, newHandle: "h-nan" } });
+					client.sendJson({ goAway: { timeLeft: "5s" } });
+				} else if (index === 2) {
+					onSocket2Setup();
+					void socket2Gate.then(() => {
+						client.sendJson({ setupComplete: {} });
+						client.sendJson({ serverContent: { turnComplete: true } });
+					});
+				}
+			});
+		});
+
+		const models = createModels();
+		models.setProvider(googleProvider());
+		const liveModel: RealtimeModel<"google-live"> = {
+			type: "realtime",
+			id: "gemini-live-1",
+			name: "Gemini Live 1",
+			api: "google-live",
+			provider: "google",
+			baseUrl: server.baseUrl,
+			input: ["text", "audio"],
+			cost: { input: 0.75, output: 4.5, cacheRead: 0.0375, cacheWrite: 0, audioInput: 3, audioOutput: 12 },
+			contextWindow: 131072,
+			inputSampleRate: 16000,
+			outputSampleRate: 24000,
+			voices: ["Puck"],
+		};
+
+		const abort = new AbortController();
+		setTimeout(() => abort.abort(), 20);
+		await expect(models.connectRealtime(liveModel, {}, { apiKey: "test-key", signal: abort.signal })).rejects.toThrow(
+			/aborted during connect/,
+		);
+
+		mode = "overflow";
+		const session = await models.connectRealtime(
+			liveModel,
+			{},
+			{ apiKey: "test-key", maxReconnectAudioBufferBytes: Number.NaN },
+		);
+		const events: RealtimeEvent[] = [];
+		for await (const event of session) {
+			events.push(event);
+			if (event.type === "ready") {
+				await socket2SetupReceived;
+				// Exceed default 1 MiB cap to prove NaN fell back to default instead of disabling overflow.
+				session.sendAudio(new Uint8Array(1_024 * 1_024 + 4));
+				releaseSocket2();
+			} else if (event.type === "turn_end") {
+				session.close();
+			}
+		}
+		expect(events.some((e) => e.type === "error" && e.error.message.includes("buffer overflow"))).toBe(true);
 	});
 
 	it("costs live usage with extractLiveUsage directly", () => {

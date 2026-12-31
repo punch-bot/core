@@ -306,6 +306,17 @@ describe("generated model data validation", () => {
 			"google-live",
 		);
 		expect(() => validateModelDataDirectory(structure, fixture.dataDir)).not.toThrow();
+
+		writeFixtureData(
+			fixture.dataDir,
+			structure,
+			{ "realtime:realtime-a": { ...realtime, input: ["text"] } },
+			MODEL_DATA_SCHEMA_VERSION,
+			"google-live",
+		);
+		expect(() => validateModelDataDirectory(structure, fixture.dataDir)).toThrow(
+			'realtime model must include "audio"',
+		);
 	});
 
 	it("rejects a model in the wrong API group", () => {

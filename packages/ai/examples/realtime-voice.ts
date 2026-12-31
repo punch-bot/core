@@ -57,6 +57,9 @@ function parseArgs(argv: string[]): CliArgs {
 function readPcm16Input(filePath: string, expectedSampleRate: number): Uint8Array {
 	const raw = readFileSync(filePath);
 	if (extname(filePath).toLowerCase() !== ".wav") {
+		if (raw.byteLength % 2 !== 0) {
+			throw new Error(`PCM16 input must have an even byte length: ${filePath}`);
+		}
 		return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
 	}
 	if (raw.length < 44 || raw.toString("ascii", 0, 4) !== "RIFF" || raw.toString("ascii", 8, 12) !== "WAVE") {
@@ -82,8 +85,13 @@ function readPcm16Input(filePath: string, expectedSampleRate: number): Uint8Arra
 					`WAV must be PCM16 mono at ${expectedSampleRate} Hz (got format=${format}, channels=${channels}, bits=${bitsPerSample}, rate=${sampleRate})`,
 				);
 			}
-			const end = Math.min(raw.length, dataStart + chunkSize);
-			return new Uint8Array(raw.buffer, raw.byteOffset + dataStart, end - dataStart);
+			if (dataStart + chunkSize > raw.length) {
+				throw new Error(`WAV data chunk is truncated: expected ${chunkSize} bytes in ${filePath}`);
+			}
+			if (chunkSize % 2 !== 0) {
+				throw new Error(`WAV PCM16 data chunk must have an even byte length: ${filePath}`);
+			}
+			return new Uint8Array(raw.buffer, raw.byteOffset + dataStart, chunkSize);
 		}
 		offset = dataStart + chunkSize + (chunkSize % 2);
 	}

@@ -192,6 +192,9 @@ function validateModelValue(
 			errors.push(`${label} has invalid contextWindow`);
 		}
 	} else if (value.type === "realtime") {
+		if (isInputModalityList(value.input) && !value.input.includes("audio")) {
+			errors.push(`${label} realtime model must include "audio" in input modalities`);
+		}
 		if (
 			typeof value.contextWindow !== "number" ||
 			!Number.isFinite(value.contextWindow) ||
