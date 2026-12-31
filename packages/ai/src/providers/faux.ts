@@ -28,6 +28,7 @@ import type {
 	VideoContent,
 } from "../types.ts";
 import { createAssistantMessageEventStream } from "../utils/event-stream.ts";
+import { RealtimeEventQueue } from "../utils/realtime-queue.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
 import { getSystemMessageText } from "../utils/text.ts";
 
@@ -764,6 +765,7 @@ export interface FauxRealtimeSessionController {
 	readonly sentAudio: Uint8Array[];
 	readonly sentTexts: string[];
 	readonly sentToolResults: Array<{ id: string; content: string | (TextContent | ImageContent)[]; isError: boolean }>;
+	audioStreamEndCount: number;
 	interruptCount: number;
 	emit(event: Exclude<RealtimeEvent, { type: "closed" }>): void;
 	close(reason?: RealtimeCloseReason, message?: string): void;
@@ -833,28 +835,18 @@ export function fauxRealtimeProvider(options: FauxRealtimeProviderOptions = {}):
 		if (connectOptions?.signal?.aborted) {
 			throw new Error("Realtime session aborted before connect");
 		}
-		const queue: RealtimeEvent[] = [];
-		const waiters: Array<(result: IteratorResult<RealtimeEvent>) => void> = [];
-		let closed = false;
 		const sentAudio: Uint8Array[] = [];
 		const sentTexts: string[] = [];
 		const sentToolResults: FauxRealtimeSessionController["sentToolResults"] = [];
 
-		const push = (event: RealtimeEvent) => {
-			const waiter = waiters.shift();
-			if (waiter) waiter({ value: event, done: false });
-			else queue.push(event);
-		};
-
 		let removeAbort: (() => void) | undefined;
 		const finish = (reason: RealtimeCloseReason = "closed", message?: string) => {
-			if (closed) return;
-			closed = true;
+			if (events.isClosed) return;
 			removeAbort?.();
 			removeAbort = undefined;
-			push({ type: "closed", reason, ...(message ? { message } : {}) });
-			while (waiters.length > 0) waiters.shift()!({ value: undefined, done: true });
+			events.close(reason, message);
 		};
+		const events = new RealtimeEventQueue(() => finish("closed"));
 
 		if (connectOptions?.signal) {
 			const onAbort = () => finish("aborted", "Session aborted");
@@ -869,38 +861,42 @@ export function fauxRealtimeProvider(options: FauxRealtimeProviderOptions = {}):
 			sentAudio,
 			sentTexts,
 			sentToolResults,
+			audioStreamEndCount: 0,
 			interruptCount: 0,
 			emit(event) {
-				if (closed) return;
-				push(event);
+				events.push(event);
 			},
 			close(reason = "closed", message) {
 				finish(reason, message);
 			},
 		};
 		sessions.push(controller);
-		push({ type: "ready" });
+		events.push({ type: "ready" });
 		await onConnect?.(controller);
 
 		const session: RealtimeSession = {
 			sendAudio(pcm: Uint8Array): void {
-				if (closed) return;
-				sentAudio.push(pcm.slice());
+				if (events.isClosed) return;
+				sentAudio.push(new Uint8Array(pcm));
+			},
+			endAudio(): void {
+				if (events.isClosed) return;
+				controller.audioStreamEndCount++;
 			},
 			sendText(text: string): void {
-				if (closed) return;
+				if (events.isClosed) return;
 				sentTexts.push(text);
 			},
 			sendToolResult(id: string, content: string | (TextContent | ImageContent)[], isError = false): void {
-				if (closed) return;
+				if (events.isClosed) return;
 				sentToolResults.push({ id, content, isError });
 			},
 			...(supportsInterrupt
 				? {
 						interrupt(): void {
-							if (closed) return;
+							if (events.isClosed) return;
 							controller.interruptCount++;
-							push({ type: "interrupted" });
+							events.push({ type: "interrupted" });
 						},
 					}
 				: {}),
@@ -908,17 +904,7 @@ export function fauxRealtimeProvider(options: FauxRealtimeProviderOptions = {}):
 				finish("closed");
 			},
 			[Symbol.asyncIterator](): AsyncIterator<RealtimeEvent> {
-				return {
-					next: (): Promise<IteratorResult<RealtimeEvent>> => {
-						if (queue.length > 0) return Promise.resolve({ value: queue.shift()!, done: false });
-						if (closed) return Promise.resolve({ value: undefined, done: true });
-						return new Promise((resolve) => waiters.push(resolve));
-					},
-					return: (): Promise<IteratorResult<RealtimeEvent>> => {
-						finish("closed");
-						return Promise.resolve({ value: undefined, done: true });
-					},
-				};
+				return events[Symbol.asyncIterator]();
 			},
 		};
 		return session;

@@ -1035,7 +1035,7 @@ export type RealtimeEvent =
 	| { type: "interrupted" }
 	| { type: "tool_call"; toolCall: ToolCall }
 	| { type: "tool_cancelled"; ids: string[] }
-	| { type: "turn_end"; usage?: Usage }
+	| { type: "turn_end"; usage: Usage }
 	| { type: "error"; error: Error }
 	| { type: "closed"; reason: RealtimeCloseReason; message?: string };
 
@@ -1045,6 +1045,8 @@ export type RealtimeEvent =
  */
 export interface RealtimeSession extends AsyncIterable<RealtimeEvent> {
 	sendAudio(pcm: Uint8Array): void;
+	/** Signal the end of the current audio stream so server VAD flushes without waiting for silence. */
+	endAudio?(): void;
 	sendText(text: string): void;
 	sendToolResult(id: string, content: string | (TextContent | ImageContent)[], isError?: boolean): void;
 	/** Interrupt ongoing model output when supported by the provider. */

@@ -1113,7 +1113,7 @@ for await (const event of session) {
       dropQueuedPlayback();
       break;
     case 'tool_call':
-      session.sendToolResult(event.call.id, await runTool(event.call));
+      session.sendToolResult(event.toolCall.id, await runTool(event.toolCall));
       break;
     case 'tool_cancelled':
       cancelPendingTools(event.ids);
@@ -1135,7 +1135,7 @@ for await (const event of session) {
 
 - Audio in `sendAudio(pcm)` and `{ type: "audio", data }` events is raw PCM16 little-endian mono at `model.inputSampleRate` and `model.outputSampleRate`. `@punch-bot/ai` performs no resampling and includes no microphone or speaker code.
 - Events form a tagged union: `ready`, `audio`, `input_transcript`, `output_transcript`, `interrupted`, `tool_call`, `tool_cancelled`, `turn_end`, `error`, and `closed`. Every session emits `closed` exactly once as its final event.
-- Passing an `AbortSignal` closes the session; `session.close()` closes it explicitly. `session.interrupt?.()` is optional and provided only when the underlying protocol supports explicit client interruption.
+- Passing an `AbortSignal` closes the session; `session.close()` closes it explicitly. `session.endAudio?.()` signals the end of a spoken stream so server VAD flushes without waiting for silence. `session.interrupt?.()` is optional and provided only when the underlying protocol supports explicit client interruption.
 
 ### Google Live (`google-live`)
 

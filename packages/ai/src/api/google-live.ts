@@ -28,14 +28,17 @@ import type {
 } from "../types.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { getIdentityHeaders } from "../utils/identity.ts";
+import { emptyRealtimeUsage, RealtimeEventQueue } from "../utils/realtime-queue.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { convertTools } from "./google-shared.ts";
 
 const DEFAULT_MAX_RECONNECT_AUDIO_BUFFER_BYTES = 1_024 * 1_024;
 const MAX_CANCELLED_TOOL_IDS = 256;
+const GO_AWAY_SAFETY_MARGIN_MS = 1_000;
 
 type OutboundItem =
 	| { kind: "audio"; pcm: Uint8Array }
+	| { kind: "audioEnd" }
 	| { kind: "text"; text: string }
 	| {
 			kind: "toolResult";
@@ -115,6 +118,66 @@ export function extractLiveUsage(model: RealtimeModel<RealtimeApi>, usageMetadat
 	return usage;
 }
 
+/**
+ * Parse a protobuf duration string from `goAway.timeLeft` (e.g. `"5s"`, `"1.5s"`, `"500ms"`)
+ * into milliseconds. Returns `0` when missing or unparseable.
+ */
+function parseProtobufDurationMs(value: string | undefined): number {
+	if (!value) return 0;
+	const trimmed = value.trim();
+	const msMatch = trimmed.match(/^(\d+(?:\.\d+)?)ms$/u);
+	if (msMatch) return Math.max(0, Math.floor(Number(msMatch[1])));
+	const secMatch = trimmed.match(/^(\d+(?:\.\d+)?)s$/u);
+	if (secMatch) return Math.max(0, Math.floor(Number(secMatch[1]) * 1_000));
+	return 0;
+}
+
+/**
+ * Gemini 3.1 / 3.8 live models require `historyConfig.initialHistoryInClientContent` for initial
+ * `clientContent` history (omitted by `@google/genai` 3.6.1's developer API serializer) and accept
+ * mid-session text over `realtimeInput.text`.
+ */
+function usesRealtimeTextAndSystemHistory(modelId: string): boolean {
+	return modelId.startsWith("gemini-3.8-live") || modelId.startsWith("gemini-3.1-flash-live");
+}
+
+/** `gemini-live-1` and `gemini-4-live` reject `role: "model"` turns in `clientContent`. */
+function rejectsModelRoleInClientContent(modelId: string): boolean {
+	return modelId.startsWith("gemini-live-1") || modelId.startsWith("gemini-4-live");
+}
+
+function formatMessagesForSystemInstruction(messages: readonly Message[]): string {
+	const lines: string[] = [];
+	for (const msg of messages) {
+		if (msg.role === "user") {
+			const body =
+				typeof msg.content === "string"
+					? sanitizeSurrogates(msg.content)
+					: msg.content
+							.map((item) =>
+								item.type === "text" ? sanitizeSurrogates(item.text) : `[${item.type}: ${item.mimeType}]`,
+							)
+							.join("\n");
+			if (body) lines.push(`User: ${body}`);
+		} else if (msg.role === "assistant") {
+			const parts: string[] = [];
+			for (const block of msg.content) {
+				if (block.type === "text" && block.text) parts.push(sanitizeSurrogates(block.text));
+				else if (block.type === "toolCall")
+					parts.push(`[tool_call ${block.name}(${JSON.stringify(block.arguments)})]`);
+			}
+			if (parts.length > 0) lines.push(`Assistant: ${parts.join("\n")}`);
+		} else if (msg.role === "toolResult") {
+			const text = msg.content
+				.filter((block): block is TextContent => block.type === "text")
+				.map((block) => sanitizeSurrogates(block.text))
+				.join("\n");
+			lines.push(`Tool (${msg.toolName}${msg.isError ? ", error" : ""}): ${text}`);
+		}
+	}
+	return lines.join("\n");
+}
+
 function convertInitialMessages(messages: readonly Message[]): Content[] {
 	const turns: Content[] = [];
 	for (const msg of messages) {
@@ -158,61 +221,6 @@ function convertInitialMessages(messages: readonly Message[]): Content[] {
 		}
 	}
 	return turns;
-}
-
-class RealtimeEventQueue implements AsyncIterable<RealtimeEvent> {
-	private readonly items: RealtimeEvent[] = [];
-	private readonly waiters: Array<(result: IteratorResult<RealtimeEvent>) => void> = [];
-	private closed = false;
-	private readonly onReturn: () => void;
-
-	constructor(onReturn: () => void) {
-		this.onReturn = onReturn;
-	}
-
-	push(event: Exclude<RealtimeEvent, { type: "closed" }>): void {
-		if (this.closed) return;
-		this.enqueue(event);
-	}
-
-	close(reason: RealtimeCloseReason, message?: string): void {
-		if (this.closed) return;
-		this.closed = true;
-		this.enqueue({ type: "closed", reason, ...(message ? { message } : {}) });
-		while (this.waiters.length > 0) {
-			const waiter = this.waiters.shift()!;
-			waiter({ value: undefined, done: true });
-		}
-	}
-
-	private enqueue(event: RealtimeEvent): void {
-		const waiter = this.waiters.shift();
-		if (waiter) {
-			waiter({ value: event, done: false });
-			return;
-		}
-		this.items.push(event);
-	}
-
-	[Symbol.asyncIterator](): AsyncIterator<RealtimeEvent> {
-		return {
-			next: (): Promise<IteratorResult<RealtimeEvent>> => {
-				if (this.items.length > 0) {
-					return Promise.resolve({ value: this.items.shift()!, done: false });
-				}
-				if (this.closed) {
-					return Promise.resolve({ value: undefined, done: true });
-				}
-				return new Promise((resolve) => {
-					this.waiters.push(resolve);
-				});
-			},
-			return: (): Promise<IteratorResult<RealtimeEvent>> => {
-				this.onReturn();
-				return Promise.resolve({ value: undefined, done: true });
-			},
-		};
-	}
 }
 
 function toError(value: unknown, fallback: string): Error {
@@ -261,12 +269,29 @@ export async function connectRealtime(
 	// Align to 2-byte PCM16 sample boundary.
 	const maxAudioBufferBytes = Math.max(2, rawMaxAudioBytes - (rawMaxAudioBytes % 2));
 
+	const useRealtimeText = usesRealtimeTextAndSystemHistory(model.id);
+	const initialMessages = context.messages ?? [];
+	const foldHistoryIntoSystemPrompt =
+		initialMessages.length > 0 &&
+		(useRealtimeText ||
+			(rejectsModelRoleInClientContent(model.id) && initialMessages.some((msg) => msg.role !== "user")));
+	const initialHistorySection = foldHistoryIntoSystemPrompt ? formatMessagesForSystemInstruction(initialMessages) : "";
+	const effectiveSystemPrompt = [
+		context.systemPrompt ? sanitizeSurrogates(context.systemPrompt) : "",
+		initialHistorySection ? `Prior conversation history:\n${initialHistorySection}` : "",
+	]
+		.filter(Boolean)
+		.join("\n\n");
+
 	let state: "open" | "reconnecting" | "closed" = "open";
 	const isClosed = (): boolean => state === "closed";
 	let activeSession: Session | undefined;
 	let activeConnectionId = 0;
 	let nextConnectionId = 0;
 	let resumptionHandle: string | undefined;
+	let resumptionSafe = false;
+	let pendingGoAway = false;
+	let goAwayTimer: ReturnType<typeof setTimeout> | undefined;
 	let latestUsage: Usage | undefined;
 	let reconnectPromise: Promise<void> | undefined;
 	let toolCallCounter = 0;
@@ -295,10 +320,19 @@ export async function connectRealtime(
 		}
 	};
 
+	const clearGoAwayTimer = (): void => {
+		if (goAwayTimer !== undefined) {
+			clearTimeout(goAwayTimer);
+			goAwayTimer = undefined;
+		}
+		pendingGoAway = false;
+	};
+
 	let removeAbortListener: (() => void) | undefined;
 	const shutdown = (reason: RealtimeCloseReason, message?: string): void => {
 		if (state === "closed") return;
 		state = "closed";
+		clearGoAwayTimer();
 		removeAbortListener?.();
 		removeAbortListener = undefined;
 		const socket = activeSession;
@@ -314,9 +348,7 @@ export async function connectRealtime(
 
 	const buildConfig = (handle: string | undefined): LiveConnectConfig => ({
 		responseModalities: [Modality.AUDIO],
-		...(context.systemPrompt
-			? { systemInstruction: { parts: [{ text: sanitizeSurrogates(context.systemPrompt) }] } }
-			: {}),
+		...(effectiveSystemPrompt ? { systemInstruction: { parts: [{ text: effectiveSystemPrompt }] } } : {}),
 		...(context.tools?.length ? { tools: convertTools(context.tools, false, false) } : {}),
 		...(options?.voice
 			? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice } } } }
@@ -337,11 +369,19 @@ export async function connectRealtime(
 			});
 			return;
 		}
+		if (item.kind === "audioEnd") {
+			socket.sendRealtimeInput({ audioStreamEnd: true });
+			return;
+		}
 		if (item.kind === "text") {
-			socket.sendClientContent({
-				turns: [{ role: "user", parts: [{ text: sanitizeSurrogates(item.text) }] }],
-				turnComplete: true,
-			});
+			if (useRealtimeText) {
+				socket.sendRealtimeInput({ text: sanitizeSurrogates(item.text) });
+			} else {
+				socket.sendClientContent({
+					turns: [{ role: "user", parts: [{ text: sanitizeSurrogates(item.text) }] }],
+					turnComplete: true,
+				});
+			}
 			return;
 		}
 		const text =
@@ -381,13 +421,15 @@ export async function connectRealtime(
 			pendingOutbound.push(item);
 			return;
 		}
-		// Copy so the caller can reuse its PCM buffer safely.
-		let pcm = item.pcm.slice();
-		let droppedBytes = 0;
-		if (pcm.byteLength > maxAudioBufferBytes) {
-			droppedBytes += pcm.byteLength - maxAudioBufferBytes;
-			pcm = pcm.subarray(pcm.byteLength - maxAudioBufferBytes);
-		}
+		// Trim first, then copy via `new Uint8Array(...)` so Node `Buffer` inputs are copied
+		// (unlike `Buffer.prototype.slice()`, which aliases memory) and oversized backing buffers
+		// are not retained.
+		const retained =
+			item.pcm.byteLength > maxAudioBufferBytes
+				? item.pcm.subarray(item.pcm.byteLength - maxAudioBufferBytes)
+				: item.pcm;
+		const pcm = new Uint8Array(retained);
+		let droppedBytes = item.pcm.byteLength - retained.byteLength;
 		while (pendingAudioBytes + pcm.byteLength > maxAudioBufferBytes) {
 			const oldestAudioIndex = pendingOutbound.findIndex((entry) => entry.kind === "audio");
 			if (oldestAudioIndex === -1) break;
@@ -461,6 +503,7 @@ export async function connectRealtime(
 	const reconnect = (trigger: "goAway" | "unexpected_close"): Promise<void> => {
 		if (reconnectPromise) return reconnectPromise;
 		if (state === "closed") return Promise.resolve();
+		clearGoAwayTimer();
 
 		const handle = resumptionHandle;
 		if (!handle) {
@@ -487,14 +530,19 @@ export async function connectRealtime(
 				reportedBufferOverflow = false;
 				if (trigger === "goAway") unexpectedDisconnectRetries = 0;
 
-				const toFlush = pendingOutbound.splice(0, pendingOutbound.length);
-				pendingAudioBytes = 0;
-				for (const item of toFlush) {
-					if (state !== "open" || !activeSession) break;
-					sendNow(activeSession, item);
-				}
+				// Process early messages (such as toolCallCancellation) before flushing queued
+				// outbound items so cancelled tool results are pruned instead of sent.
 				for (const msg of earlyMessages) {
 					handleServerMessage(connectionId, msg);
+				}
+
+				if (state === "open" && activeSession === newSession) {
+					const toFlush = pendingOutbound.splice(0, pendingOutbound.length);
+					pendingAudioBytes = 0;
+					for (const item of toFlush) {
+						if (state !== "open" || !activeSession) break;
+						sendNow(activeSession, item);
+					}
 				}
 			} catch (error) {
 				const err = toError(error, "Google Live reconnect failed");
@@ -512,8 +560,16 @@ export async function connectRealtime(
 	const handleServerMessage = (connectionId: number, message: LiveServerMessage): void => {
 		if (connectionId !== activeConnectionId || state === "closed") return;
 
-		if (message.sessionResumptionUpdate?.resumable && message.sessionResumptionUpdate.newHandle) {
-			resumptionHandle = message.sessionResumptionUpdate.newHandle;
+		if (message.sessionResumptionUpdate) {
+			if (message.sessionResumptionUpdate.resumable && message.sessionResumptionUpdate.newHandle) {
+				resumptionHandle = message.sessionResumptionUpdate.newHandle;
+				resumptionSafe = true;
+				if (pendingGoAway && state === "open") {
+					void reconnect("goAway");
+				}
+			} else if (message.sessionResumptionUpdate.resumable === false) {
+				resumptionSafe = false;
+			}
 		}
 
 		if (message.usageMetadata) {
@@ -537,9 +593,9 @@ export async function connectRealtime(
 				}
 			}
 			if (content.turnComplete) {
-				const usage = latestUsage;
+				const usage = latestUsage ?? emptyRealtimeUsage();
 				latestUsage = undefined;
-				events.push({ type: "turn_end", ...(usage ? { usage } : {}) });
+				events.push({ type: "turn_end", usage });
 			}
 		}
 
@@ -577,7 +633,24 @@ export async function connectRealtime(
 		}
 
 		if (message.goAway) {
-			void reconnect("goAway");
+			if (resumptionSafe && resumptionHandle) {
+				void reconnect("goAway");
+			} else if (!pendingGoAway) {
+				// Current server state is non-resumable (or no safe handle yet). Use remaining
+				// connection time to wait for a safe checkpoint before reconnecting.
+				const timeLeftMs = parseProtobufDurationMs(message.goAway.timeLeft);
+				const waitMs = Math.max(0, timeLeftMs - GO_AWAY_SAFETY_MARGIN_MS);
+				if (waitMs === 0) {
+					void reconnect("goAway");
+				} else {
+					pendingGoAway = true;
+					goAwayTimer = setTimeout(() => {
+						goAwayTimer = undefined;
+						pendingGoAway = false;
+						if (state === "open") void reconnect("goAway");
+					}, waitMs);
+				}
+			}
 		}
 	};
 
@@ -596,8 +669,8 @@ export async function connectRealtime(
 		removeAbortListener = () => options.signal?.removeEventListener("abort", onAbort);
 	}
 
-	if (context.messages?.length) {
-		const turns = convertInitialMessages(context.messages);
+	if (!foldHistoryIntoSystemPrompt && initialMessages.length > 0) {
+		const turns = convertInitialMessages(initialMessages);
 		if (turns.length > 0) {
 			activeSession.sendClientContent({ turns, turnComplete: false });
 		}
@@ -632,6 +705,9 @@ export async function connectRealtime(
 		sendAudio(pcm: Uint8Array): void {
 			if (pcm.byteLength === 0) return;
 			dispatchOutbound({ kind: "audio", pcm });
+		},
+		endAudio(): void {
+			dispatchOutbound({ kind: "audioEnd" });
 		},
 		sendText(text: string): void {
 			dispatchOutbound({ kind: "text", text });

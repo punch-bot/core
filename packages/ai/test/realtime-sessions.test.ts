@@ -10,6 +10,7 @@ import { createModels, ModelsError } from "../src/models.ts";
 import { fauxRealtimeProvider } from "../src/providers/faux.ts";
 import { googleProvider } from "../src/providers/google.ts";
 import type { RealtimeEvent, RealtimeModel } from "../src/types.ts";
+import { emptyRealtimeUsage } from "../src/utils/realtime-queue.ts";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -228,7 +229,7 @@ describe("fauxRealtimeProvider", () => {
 					});
 					ctrl.emit({ type: "output_transcript", delta: "It is sunny." });
 					ctrl.emit({ type: "audio", data: new Uint8Array([1, 2, 3, 4]) });
-					ctrl.emit({ type: "turn_end" });
+					ctrl.emit({ type: "turn_end", usage: emptyRealtimeUsage() });
 					ctrl.close("closed");
 					// Post-close events must never be emitted.
 					ctrl.emit({ type: "output_transcript", delta: "after-close" });
@@ -313,7 +314,7 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 					return;
 				}
 
-				if (index === 0 && msg.realtimeInput) {
+				if (index === 0 && (msg.realtimeInput as { audio?: unknown } | undefined)?.audio) {
 					// Step 1: send resumption handle, input transcript, tool call, and GoAway!
 					client.sendJson({
 						sessionResumptionUpdate: { resumable: true, newHandle: "resume-handle-abc" },
@@ -419,17 +420,20 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 
 		const events: RealtimeEvent[] = [];
 		const inAudio1 = new Uint8Array([1, 2, 3, 4]);
-		const inAudio2 = new Uint8Array([5, 6, 7, 8]);
+		const inAudio2 = Buffer.from([5, 6, 7, 8]);
 
 		for await (const event of session) {
 			events.push(event);
 			if (event.type === "ready") {
 				session.sendAudio(inAudio1);
+				session.endAudio?.();
 			} else if (event.type === "tool_call" && event.toolCall.id === "call_time_1") {
 				// Wait one tick so GoAway arrives and enters reconnecting state, then send tool result + audio!
 				await new Promise((resolve) => setTimeout(resolve, 10));
 				session.sendToolResult("call_time_1", "12:00 UTC");
 				session.sendAudio(inAudio2);
+				// Mutate caller's Node Buffer immediately to prove reconnect buffering copies instead of aliasing.
+				inAudio2.fill(0xff);
 			} else if (event.type === "tool_cancelled") {
 				// Late result for cancelled tool call must be ignored without error.
 				session.sendToolResult("call_cancel_2", "late");
@@ -450,7 +454,10 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 			sessionResumption: { handle: "resume-handle-abc" },
 		});
 
-		// Socket 1 received prefilled context messages with turnComplete: false.
+		// Socket 1 received audioStreamEnd and prefilled user-only context messages.
+		expect(server.connections[0]?.received).toContainEqual({
+			realtimeInput: { audioStreamEnd: true },
+		});
 		expect(server.connections[0]?.received).toContainEqual({
 			clientContent: {
 				turns: [{ role: "user", parts: [{ text: "Prior context" }] }],
@@ -458,7 +465,7 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 			},
 		});
 
-		// Socket 2 received BOTH buffered toolResponse (with resolved name!) and buffered PCM audio!
+		// Socket 2 received BOTH buffered toolResponse (with resolved name!) and uncorrupted buffered PCM audio!
 		expect(socket2Messages.some((m) => Boolean(m.toolResponse))).toBe(true);
 		expect(socket2Messages).toContainEqual({
 			toolResponse: {
@@ -468,7 +475,7 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 		expect(socket2Messages).toContainEqual({
 			realtimeInput: {
 				audio: {
-					data: Buffer.from(inAudio2).toString("base64"),
+					data: Buffer.from([5, 6, 7, 8]).toString("base64"),
 					mimeType: "audio/pcm;rate=16000",
 				},
 			},
@@ -582,6 +589,103 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 				functionResponses: [{ id: "tc-keep", name: "ping", response: { output: "pong" } }],
 			},
 		});
+	});
+
+	it("waits for a safe resumption handle when GoAway arrives while resumable is false and prunes early cancellations", async () => {
+		const setups: Array<Record<string, unknown>> = [];
+		const socket2Messages: Array<Record<string, unknown>> = [];
+		server = await startFakeLiveServer((client, index) => {
+			onClientMessage(client, (msg) => {
+				if (msg.setup) {
+					setups.push(msg.setup as Record<string, unknown>);
+					if (index === 0) {
+						client.sendJson({ setupComplete: {} });
+						// Initial safe handle, then non-resumable state during a tool call, then GoAway with 5s left.
+						client.sendJson({ sessionResumptionUpdate: { resumable: true, newHandle: "stale-handle-1" } });
+						client.sendJson({ sessionResumptionUpdate: { resumable: false } });
+						client.sendJson({ toolCall: { functionCalls: [{ id: "tc-pruned", name: "ping", args: {} }] } });
+						client.sendJson({ goAway: { timeLeft: "5s" } });
+						// Server reaches a safe checkpoint shortly after while still within timeLeft.
+						setTimeout(() => {
+							client.sendJson({
+								sessionResumptionUpdate: { resumable: true, newHandle: "fresh-safe-handle-2" },
+							});
+						}, 30);
+					} else {
+						setTimeout(() => {
+							// Deliver setupComplete and an early cancellation together before connect() resolves.
+							client.sendJson({ setupComplete: {} });
+							client.sendJson({ toolCallCancellation: { ids: ["tc-pruned"] } });
+							client.sendJson({ serverContent: { turnComplete: true } });
+						}, 40);
+					}
+					return;
+				}
+				if (index === 1) socket2Messages.push(msg);
+			});
+		});
+
+		const models = createModels();
+		models.setProvider(googleProvider());
+		const liveModel: RealtimeModel<"google-live"> = {
+			type: "realtime",
+			id: "gemini-live-1",
+			name: "Gemini Live 1",
+			api: "google-live",
+			provider: "google",
+			baseUrl: server.baseUrl,
+			input: ["text", "audio"],
+			cost: { input: 0.75, output: 4.5, cacheRead: 0.0375, cacheWrite: 0, audioInput: 3, audioOutput: 12 },
+			contextWindow: 131072,
+			inputSampleRate: 16000,
+			outputSampleRate: 24000,
+			voices: ["Puck"],
+		};
+
+		const session = await models.connectRealtime(
+			liveModel,
+			{
+				systemPrompt: "Be concise.",
+				messages: [
+					{ role: "user", content: "Hi", timestamp: 1 },
+					{
+						role: "assistant",
+						content: [{ type: "text", text: "Hello!" }],
+						api: "google-generative-ai",
+						provider: "google",
+						model: "gemini-live-1",
+						usage: emptyRealtimeUsage(),
+						stopReason: "stop",
+						timestamp: 2,
+					},
+				],
+			},
+			{ apiKey: "test-key" },
+		);
+
+		const events: RealtimeEvent[] = [];
+		for await (const event of session) {
+			events.push(event);
+			if (event.type === "tool_call") {
+				// Wait until fresh-safe-handle-2 starts reconnect, then send a tool result that gets pruned on socket 2.
+				await new Promise((resolve) => setTimeout(resolve, 45));
+				session.sendToolResult("tc-pruned", "should-be-pruned");
+			} else if (event.type === "turn_end") {
+				session.close();
+			}
+		}
+
+		// Resumed with fresh-safe-handle-2, NOT stale-handle-1!
+		expect(server.connections).toHaveLength(2);
+		expect(setups[1]).toMatchObject({ sessionResumption: { handle: "fresh-safe-handle-2" } });
+		// Early cancellation on socket 2 prevented flushing the queued toolResponse.
+		expect(socket2Messages.some((m) => Boolean(m.toolResponse))).toBe(false);
+		// Multi-turn history on gemini-live-1 was folded into systemInstruction instead of sending role: "model".
+		expect(JSON.stringify(setups[0]?.systemInstruction)).toContain("Assistant: Hello!");
+		expect(server.connections[0]?.received.some((m) => Boolean((m as Record<string, unknown>).clientContent))).toBe(
+			false,
+		);
+		expect(events.some((e) => e.type === "tool_cancelled" && e.ids.includes("tc-pruned"))).toBe(true);
 	});
 
 	it("costs live usage with extractLiveUsage directly", () => {

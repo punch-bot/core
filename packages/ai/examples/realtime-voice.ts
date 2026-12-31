@@ -133,12 +133,15 @@ async function main(): Promise<void> {
 	// Stream input PCM in ~100ms frames (3200 bytes at 16 kHz PCM16 mono).
 	const chunkBytes = Math.max(2, Math.floor((model.inputSampleRate * 2) / 10));
 	const outputChunks: Uint8Array[] = [];
+	let lastError: string | undefined;
+	let closedWithFailure: string | undefined;
 
 	for await (const event of session) {
 		if (event.type === "ready") {
 			for (let offset = 0; offset < inputPcm.byteLength; offset += chunkBytes) {
 				session.sendAudio(inputPcm.subarray(offset, offset + chunkBytes));
 			}
+			session.endAudio?.();
 		} else if (event.type === "input_transcript") {
 			process.stdout.write(`[user] ${event.delta}\n`);
 		} else if (event.type === "output_transcript") {
@@ -146,13 +149,21 @@ async function main(): Promise<void> {
 		} else if (event.type === "audio") {
 			outputChunks.push(event.data);
 		} else if (event.type === "turn_end") {
-			if (event.usage) {
-				console.log(`Turn complete. Cost: $${event.usage.cost.total.toFixed(6)}`);
-			}
+			console.log(`Turn complete. Cost: $${event.usage.cost.total.toFixed(6)}`);
 			session.close();
 		} else if (event.type === "error") {
+			lastError = event.error.message;
 			console.error("Realtime error:", event.error.message);
+		} else if (event.type === "closed" && event.reason !== "closed") {
+			closedWithFailure = event.message ?? `Session ended with reason: ${event.reason}`;
 		}
+	}
+
+	if (closedWithFailure) {
+		throw new Error(closedWithFailure);
+	}
+	if (outputChunks.length === 0) {
+		throw new Error(lastError ?? "No audio received from realtime session.");
 	}
 
 	const totalBytes = outputChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
