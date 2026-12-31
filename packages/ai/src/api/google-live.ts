@@ -621,6 +621,7 @@ export async function connectRealtime(
 				}
 			}
 			if (content.turnComplete) {
+				unexpectedDisconnectRetries = 0;
 				const usage = latestUsage ?? emptyRealtimeUsage();
 				latestUsage = undefined;
 				events.push({ type: "turn_end", usage });
@@ -719,7 +720,8 @@ export async function connectRealtime(
 		try {
 			sendNow(activeSession, item);
 		} catch (error) {
-			if (resumptionHandle) {
+			if (resumptionHandle && unexpectedDisconnectRetries === 0) {
+				unexpectedDisconnectRetries++;
 				enqueueForReconnect(item);
 				void reconnect("unexpected_close");
 				return;

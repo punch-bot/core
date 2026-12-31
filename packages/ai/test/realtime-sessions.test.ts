@@ -739,6 +739,58 @@ describe("google-live over fake BidiGenerateContent WebSocket server", () => {
 		expect(events.at(-1)).toMatchObject({ type: "closed", reason: "error" });
 	});
 
+	it("resets unexpected disconnect retry budget after a completed turn and still stops reconnect loops", async () => {
+		server = await startFakeLiveServer((client, index) => {
+			onClientMessage(client, (msg) => {
+				if (!msg.setup) return;
+				if (index === 0) {
+					client.sendJson({ setupComplete: {} });
+					client.sendJson({ sessionResumptionUpdate: { resumable: true, newHandle: "h-1" } });
+					// Drop socket 1 unexpectedly.
+					setTimeout(() => client.close(1011, "drop 1"), 10);
+				} else if (index === 1) {
+					client.sendJson({ setupComplete: {} });
+					client.sendJson({ sessionResumptionUpdate: { resumable: true, newHandle: "h-2" } });
+					// Complete a turn on socket 2 so retry budget resets, then drop unexpectedly again.
+					client.sendJson({ serverContent: { turnComplete: true } });
+					setTimeout(() => client.close(1011, "drop 2"), 10);
+				} else if (index === 2) {
+					client.sendJson({ setupComplete: {} });
+					client.sendJson({ sessionResumptionUpdate: { resumable: true, newHandle: "h-3" } });
+					// Drop immediately BEFORE completing a turn -> retry budget must NOT reset; loop guard stops reconnect.
+					setTimeout(() => client.close(1011, "drop 3 loop"), 10);
+				}
+			});
+		});
+
+		const models = createModels();
+		models.setProvider(googleProvider());
+		const liveModel: RealtimeModel<"google-live"> = {
+			type: "realtime",
+			id: "gemini-live-1",
+			name: "Gemini Live 1",
+			api: "google-live",
+			provider: "google",
+			baseUrl: server.baseUrl,
+			input: ["text", "audio"],
+			cost: { input: 0.75, output: 4.5, cacheRead: 0.0375, cacheWrite: 0, audioInput: 3, audioOutput: 12 },
+			contextWindow: 131072,
+			inputSampleRate: 16000,
+			outputSampleRate: 24000,
+			voices: ["Puck"],
+		};
+
+		const session = await models.connectRealtime(liveModel, {}, { apiKey: "test-key" });
+		const events: RealtimeEvent[] = [];
+		for await (const event of session) events.push(event);
+
+		// Survived drop 1 -> completed turn on socket 2 -> survived drop 2 -> stopped on drop 3 (no socket 4).
+		expect(server.connections).toHaveLength(3);
+		expect(events.filter((e) => e.type === "turn_end")).toHaveLength(1);
+		expect(events.some((e) => e.type === "error" && e.error.message.includes("drop 3 loop"))).toBe(true);
+		expect(events.at(-1)).toMatchObject({ type: "closed", reason: "error" });
+	});
+
 	it("costs live usage with extractLiveUsage directly", () => {
 		const liveModel: RealtimeModel<"google-live"> = {
 			type: "realtime",
