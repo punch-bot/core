@@ -128,6 +128,10 @@ export default defineProvider({
 		if (OPENAI_MID_CONVO_EFFORT_MODEL_IDS.has(model.id)) {
 			mergeCompat(responsesModel, { supportsMidConvoEffort: true });
 		}
+		// OpenAI takes video through the video_read tool rather than an input modality, so models.dev omits it.
+		if (model.id === "gpt-6.3-astra" && !model.input.includes("video")) {
+			model.input = [...model.input, "video"];
+		}
 		withInputLimits(model, { maxRequestBytes: 512 * 1024 * 1024, images: { maxPerRequest: 1500 } });
 	},
 });

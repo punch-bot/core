@@ -32,6 +32,7 @@ import type {
 	ToolCall,
 	TranscriptContext,
 	Usage,
+	VideoContent,
 } from "../types.ts";
 import { appendAssistantMessageDiagnostic } from "../utils/diagnostics.ts";
 import type { AssistantMessageEventStream } from "../utils/event-stream.ts";
@@ -169,6 +170,11 @@ export interface ConvertResponsesMessagesOptions {
 	 * and to apply to the next reply.
 	 */
 	configurationUpdateEffort?: string;
+	/**
+	 * Uploaded Files API `file_id`s for user `VideoContent` blocks in the transcript.
+	 * Present only when the caller uploaded videos for OpenAI's server-side `video_read` tool.
+	 */
+	videoFileIds?: ReadonlyMap<VideoContent, string>;
 }
 
 export interface ConvertResponsesToolsOptions {
@@ -382,6 +388,15 @@ function renderResponsesTranscript<TApi extends Api>(
 					if (item.type === "audio") {
 						return convertResponsesAudio(item);
 					}
+					const videoFileId = options?.videoFileIds?.get(item);
+					if (videoFileId) {
+						// openai SDK 7.59 does not type input_video_reference yet.
+						return {
+							type: "input_video_reference",
+							execution: "server",
+							file_id: videoFileId,
+						} as unknown as ResponseInputContent;
+					}
 					return {
 						type: "input_text",
 						text: UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
@@ -578,6 +593,16 @@ type ResponsesOutputSlot =
 
 type ToolCallOutputSlot = Extract<ResponsesOutputSlot, { type: "toolCall" }>;
 
+/**
+ * Server-executed video_read items (`video_read_call`, `video_read_call_output`,
+ * `video_metadata_call`, `video_metadata_call_output`, etc.) must be preserved verbatim
+ * for stateless replay alongside reasoning items.
+ */
+function isServerVideoOutputItem(item: ResponseOutputItem): boolean {
+	const type = (item as { type?: unknown }).type;
+	return typeof type === "string" && type.startsWith("video_");
+}
+
 export async function processResponsesStream<TApi extends Api>(
 	openaiStream: AsyncIterable<ResponseStreamEvent>,
 	output: AssistantMessage,
@@ -612,7 +637,7 @@ export async function processResponsesStream<TApi extends Api>(
 		});
 	};
 	const createSlot = (outputIndex: number, item: ResponseOutputItem): ResponsesOutputSlot | undefined => {
-		if (item.type === "reasoning") {
+		if (item.type === "reasoning" || isServerVideoOutputItem(item)) {
 			const block: ThinkingContent = { type: "thinking", thinking: "" };
 			output.content.push(block);
 			const slot = {
@@ -841,6 +866,15 @@ export async function processResponsesStream<TApi extends Api>(
 				slot.block.thinking = summaryText || contentText || slot.block.thinking;
 				slot.block.thinkingSignature = JSON.stringify(item);
 				reasoningBlocksById.set(item.id, slot.block);
+				stream.push({
+					type: "thinking_end",
+					contentIndex: slot.contentIndex,
+					content: slot.block.thinking,
+					partial: output,
+				});
+				outputSlots.delete(event.output_index);
+			} else if (isServerVideoOutputItem(item) && slot?.type === "thinking") {
+				slot.block.thinkingSignature = JSON.stringify(item);
 				stream.push({
 					type: "thinking_end",
 					contentIndex: slot.contentIndex,

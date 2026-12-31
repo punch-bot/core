@@ -1,7 +1,8 @@
-import OpenAI from "openai";
-import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
+import OpenAI, { toFile } from "openai";
+import type { Tool as OpenAITool, ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
 import { clampThinkingLevel } from "../models.ts";
 import { isOpenCodeGoModel } from "../providers/opencode-headers.ts";
+import { registerSessionResourceCleanup } from "../session-resources.ts";
 import type {
 	Api,
 	AssistantMessage,
@@ -15,6 +16,7 @@ import type {
 	StreamOptions,
 	TranscriptContext,
 	Usage,
+	VideoContent,
 } from "../types.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
@@ -37,6 +39,196 @@ const CHATGPT_WORKSPACE_LIMIT_HINT =
 	"You've reached your ChatGPT workspace's usage limit. Ask your workspace admin to increase it at admin.openai.com → Workspace → Usage limits.";
 // Fixed reasoning.effort while configuration_update items carry the thinking level.
 const CONFIGURATION_UPDATE_REQUEST_EFFORT = "medium";
+const MAX_VIDEO_UPLOAD_SESSIONS = 10_000;
+// OpenAI Files API accepts expires_after.seconds in [3600, 2592000].
+const SESSION_VIDEO_UPLOAD_EXPIRY_SECONDS = 86_400;
+const EPHEMERAL_VIDEO_UPLOAD_EXPIRY_SECONDS = 3_600;
+
+interface UploadedVideoEntry {
+	fileIdPromise: Promise<string>;
+	deleteFile?: () => Promise<void>;
+	cleanedUp: boolean;
+}
+
+const sessionVideoUploads = new Map<string, Map<string, UploadedVideoEntry>>();
+
+function deleteUploadedVideoEntry(entry: UploadedVideoEntry): void {
+	entry.cleanedUp = true;
+	if (entry.deleteFile) {
+		void entry.deleteFile().catch(() => {});
+		return;
+	}
+	void entry.fileIdPromise.then(
+		() => {
+			void entry.deleteFile?.().catch(() => {});
+		},
+		() => {},
+	);
+}
+
+function cleanupSessionVideoUploads(sessionId?: string): void {
+	if (sessionId) {
+		const entries = sessionVideoUploads.get(sessionId);
+		sessionVideoUploads.delete(sessionId);
+		for (const entry of entries?.values() ?? []) deleteUploadedVideoEntry(entry);
+		return;
+	}
+	for (const entries of sessionVideoUploads.values()) {
+		for (const entry of entries.values()) deleteUploadedVideoEntry(entry);
+	}
+	sessionVideoUploads.clear();
+}
+
+registerSessionResourceCleanup(cleanupSessionVideoUploads);
+
+function getOrCreateSessionVideoMap(sessionId: string): Map<string, UploadedVideoEntry> {
+	let entries = sessionVideoUploads.get(sessionId);
+	if (entries) {
+		// Re-insert so Map order stays oldest-first for the cap.
+		sessionVideoUploads.delete(sessionId);
+		sessionVideoUploads.set(sessionId, entries);
+		return entries;
+	}
+	entries = new Map<string, UploadedVideoEntry>();
+	sessionVideoUploads.set(sessionId, entries);
+	if (sessionVideoUploads.size > MAX_VIDEO_UPLOAD_SESSIONS) {
+		const oldestKey = sessionVideoUploads.keys().next().value;
+		if (oldestKey !== undefined) cleanupSessionVideoUploads(oldestKey);
+	}
+	return entries;
+}
+
+function decodeBase64(base64: string): Uint8Array {
+	const binary = atob(base64);
+	const bytes = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+	return bytes;
+}
+
+function videoFilenameForMimeType(mimeType: string): string {
+	const normalized = mimeType.split(";")[0]?.trim().toLowerCase();
+	switch (normalized) {
+		case "video/mp4":
+			return "video.mp4";
+		case "video/webm":
+			return "video.webm";
+		case "video/quicktime":
+		case "video/mov":
+			return "video.mov";
+		case "video/mpeg":
+		case "video/mpg":
+			return "video.mpeg";
+		case "video/avi":
+		case "video/x-msvideo":
+			return "video.avi";
+		case "video/x-flv":
+			return "video.flv";
+		case "video/3gpp":
+			return "video.3gp";
+		default:
+			return "video.mp4";
+	}
+}
+
+async function hashVideoContent(baseUrl: string, video: VideoContent): Promise<string> {
+	const encoded = new TextEncoder().encode(`${baseUrl}\0${video.mimeType}\0${video.data}`);
+	const digest = await globalThis.crypto.subtle.digest("SHA-256", encoded);
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function collectUserVideos(context: TranscriptContext): VideoContent[] {
+	const videos: VideoContent[] = [];
+	for (const message of context.messages) {
+		if (message.role !== "user" || typeof message.content === "string") continue;
+		for (const item of message.content) {
+			if (item.type === "video") videos.push(item);
+		}
+	}
+	return videos;
+}
+
+async function uploadVideosForRequest(
+	model: Model<"openai-responses">,
+	context: TranscriptContext,
+	client: OpenAI,
+	options: OpenAIResponsesOptions | undefined,
+	requestOptions: { signal?: AbortSignal; timeout?: number; maxRetries: number },
+): Promise<{ videoFileIds: Map<VideoContent, string>; cleanupEphemeral: () => void }> {
+	const videoFileIds = new Map<VideoContent, string>();
+	if (!model.input.includes("video")) {
+		return { videoFileIds, cleanupEphemeral: () => {} };
+	}
+	const videos = collectUserVideos(context);
+	if (videos.length === 0) {
+		return { videoFileIds, cleanupEphemeral: () => {} };
+	}
+
+	const sessionId = options?.sessionId;
+	const cache = sessionId ? getOrCreateSessionVideoMap(sessionId) : new Map<string, UploadedVideoEntry>();
+	const expirySeconds = sessionId ? SESSION_VIDEO_UPLOAD_EXPIRY_SECONDS : EPHEMERAL_VIDEO_UPLOAD_EXPIRY_SECONDS;
+	const cleanupEphemeral = () => {
+		if (sessionId) return;
+		for (const entry of cache.values()) deleteUploadedVideoEntry(entry);
+		cache.clear();
+	};
+
+	const startUpload = (cacheKey: string, video: VideoContent): UploadedVideoEntry => {
+		const entry: UploadedVideoEntry = {
+			cleanedUp: false,
+			fileIdPromise: Promise.resolve(""),
+		};
+		entry.fileIdPromise = (async () => {
+			const bytes = decodeBase64(video.data);
+			const filename = videoFilenameForMimeType(video.mimeType);
+			const uploaded = await retryProviderRequest(
+				async () =>
+					client.files.create(
+						{
+							file: await toFile(bytes, filename, { type: video.mimeType }),
+							purpose: "user_data",
+							expires_after: {
+								anchor: "created_at",
+								seconds: expirySeconds,
+							},
+						},
+						requestOptions,
+					),
+				{
+					maxRetries: options?.maxRetries,
+					maxRetryDelayMs: options?.maxRetryDelayMs,
+					signal: options?.signal,
+					onErrorResponse: (errorResponse) => options?.onResponse?.(errorResponse, model),
+				},
+			);
+			entry.deleteFile = () => client.files.delete(uploaded.id).then(() => undefined);
+			if (entry.cleanedUp) {
+				void entry.deleteFile().catch(() => {});
+			}
+			return uploaded.id;
+		})();
+		entry.fileIdPromise.catch(() => {
+			if (cache.get(cacheKey) === entry) cache.delete(cacheKey);
+		});
+		cache.set(cacheKey, entry);
+		return entry;
+	};
+
+	try {
+		await Promise.all(
+			videos.map(async (video) => {
+				const cacheKey = await hashVideoContent(model.baseUrl, video);
+				const entry = cache.get(cacheKey) ?? startUpload(cacheKey, video);
+				const fileId = await entry.fileIdPromise;
+				videoFileIds.set(video, fileId);
+			}),
+		);
+	} catch (error) {
+		cleanupEphemeral();
+		throw error;
+	}
+
+	return { videoFileIds, cleanupEphemeral };
+}
 
 /**
  * OpenAI API keys start with `sk-`; a different credential sent directly to OpenAI
@@ -179,6 +371,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 			timestamp: Date.now(),
 		};
 
+		let cleanupEphemeralVideos: (() => void) | undefined;
 		try {
 			// Create OpenAI client
 			const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
@@ -197,6 +390,19 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				options?.fetch,
 				cacheSessionId,
 			);
+			const requestOptions = {
+				...(options?.signal ? { signal: options.signal } : {}),
+				...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
+				maxRetries: 0,
+			};
+			const { videoFileIds, cleanupEphemeral } = await uploadVideosForRequest(
+				model,
+				normalizedContext,
+				client,
+				options,
+				requestOptions,
+			);
+			cleanupEphemeralVideos = cleanupEphemeral;
 			let params = buildParams(
 				model,
 				normalizedContext,
@@ -204,16 +410,12 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				compat,
 				grammarToolInputProperties,
 				configurationUpdateEffort,
+				videoFileIds,
 			);
 			const nextParams = await options?.onPayload?.(params, model);
 			if (nextParams !== undefined) {
 				params = nextParams as ResponseCreateParamsStreaming;
 			}
-			const requestOptions = {
-				...(options?.signal ? { signal: options.signal } : {}),
-				...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
-				maxRetries: 0,
-			};
 			const { data: openaiStream, response } = await retryProviderRequest(
 				() => client.responses.create(params, requestOptions).withResponse(),
 				{
@@ -264,6 +466,8 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 			}
 			stream.push({ type: "error", reason: output.stopReason, error: output });
 			stream.end();
+		} finally {
+			cleanupEphemeralVideos?.();
 		}
 	})();
 
@@ -342,6 +546,7 @@ function buildParams(
 	compat: Required<OpenAIResponsesCompat>,
 	grammarToolInputProperties: ReadonlyMap<string, string>,
 	configurationUpdateEffort: string | undefined,
+	videoFileIds?: ReadonlyMap<VideoContent, string>,
 ) {
 	const { input, requestTools } = prepareResponsesPrompt(model, context, OPENAI_TOOL_CALL_PROVIDERS, {
 		grammarToolInputProperties,
@@ -353,6 +558,7 @@ function buildParams(
 			supportsOpenAIGrammarTools: compat.supportsOpenAIGrammarTools,
 		},
 		configurationUpdateEffort,
+		videoFileIds,
 	});
 
 	const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
@@ -381,7 +587,12 @@ function buildParams(
 		params.service_tier = options.serviceTier;
 	}
 
-	if (requestTools.length > 0) params.tools = requestTools;
+	const tools: OpenAITool[] = [...requestTools];
+	if (videoFileIds && videoFileIds.size > 0) {
+		// openai SDK 7.59 does not type the video_read server tool yet.
+		tools.push({ type: "video_read", execution: "server" } as unknown as OpenAITool);
+	}
+	if (tools.length > 0) params.tools = tools;
 
 	if (options?.toolChoice !== undefined) {
 		params.tool_choice = options.toolChoice;

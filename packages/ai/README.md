@@ -777,7 +777,7 @@ if (model.input.includes('audio')) {
 }
 ```
 
-Inline audio and video are wired for `google-generative-ai`, `google-vertex`, and `google-interactions` (Gemini models), and inline audio is wired for `openai-responses` (`input_audio` data URLs, e.g. GPT-6.3 Astra). For raw PCM on `openai-responses`, include the rate in `mimeType` (for example `"audio/pcm;rate=16000"`).
+Inline audio and video are wired for `google-generative-ai`, `google-vertex`, and `google-interactions` (Gemini models), and inline audio is wired for `openai-responses` (`input_audio` data URLs, e.g. GPT-6.3 Astra). For raw PCM on `openai-responses`, include the rate in `mimeType` (for example `"audio/pcm;rate=16000"`). Video on `openai-responses` (GPT-6.3 Astra) is uploaded through the Files API with an expiration policy, referenced via `input_video_reference` with the server-side `video_read` tool, deduplicated per `sessionId`, and deleted on `cleanupSessionResources(sessionId)`.
 
 ## Image Generation
 
