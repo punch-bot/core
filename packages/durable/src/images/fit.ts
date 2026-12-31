@@ -3,7 +3,7 @@
 // host's input before it is submitted (`fitImage`, `fitImages`), and the results of the model's tool calls
 // (`createFitImagesExtension`). Photon is not loaded from here; pass a processor.
 
-import type { ImageContent, TextContent } from "@punch-bot/ai";
+import type { AudioContent, ImageContent, TextContent, VideoContent } from "@punch-bot/ai";
 import type { Context } from "@punch-bot/chord/context";
 import { errorMessage } from "../errors.ts";
 import { AgentDoc } from "../harness/agent.ts";
@@ -26,9 +26,11 @@ export type FittedImage =
 	| { readonly kind: "omitted"; readonly note: string };
 
 /** What `fitImages` did: nothing, or the content with its images fitted and notes for the model. */
-export type FittedImages =
+export type FittedImages<
+	TItem extends TextContent | ImageContent | AudioContent | VideoContent = TextContent | ImageContent,
+> =
 	| { readonly kind: "unchanged" }
-	| { readonly kind: "fitted"; readonly content: (TextContent | ImageContent)[]; readonly notes: readonly string[] };
+	| { readonly kind: "fitted"; readonly content: TItem[]; readonly notes: readonly string[] };
 
 /**
  * The image in `bytes`, declared as `mimeType`, prepared by `processor` to fit `limits`. Every image is decoded, as the
@@ -66,12 +68,12 @@ function omitted(mimeType: string, reason: string): FittedImage {
  * `content` with each image fitted by `fitImage` (malformed base64 is left out as an image that cannot be prepared);
  * text stays where it is. `unchanged` when every image came back as it was.
  */
-export async function fitImages(
-	content: readonly (TextContent | ImageContent)[],
+export async function fitImages<TItem extends TextContent | ImageContent | AudioContent | VideoContent>(
+	content: readonly TItem[],
 	limits: ImageLimits,
 	processor: ImageProcessor,
-): Promise<FittedImages> {
-	const fitted: (TextContent | ImageContent)[] = [];
+): Promise<FittedImages<TItem>> {
+	const fitted: TItem[] = [];
 	const notes: string[] = [];
 	let changed = false;
 	for (const item of content) {
@@ -87,7 +89,7 @@ export async function fitImages(
 			fitted.push(item);
 		} else {
 			changed = true;
-			fitted.push(result.image);
+			fitted.push(result.image as TItem);
 			notes.push(...result.notes);
 		}
 	}

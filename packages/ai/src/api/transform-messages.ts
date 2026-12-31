@@ -1,16 +1,20 @@
 import type {
 	Api,
 	AssistantMessage,
+	AudioContent,
 	ImageContent,
 	Message,
 	Model,
 	TextContent,
 	ToolCall,
 	ToolResultMessage,
+	VideoContent,
 } from "../types.ts";
 
 const NON_VISION_USER_IMAGE_PLACEHOLDER = "(image omitted: model does not support images)";
 const NON_VISION_TOOL_IMAGE_PLACEHOLDER = "(tool image omitted: model does not support images)";
+export const UNSUPPORTED_USER_AUDIO_PLACEHOLDER = "(audio omitted: model does not support audio)";
+export const UNSUPPORTED_USER_VIDEO_PLACEHOLDER = "(video omitted: model does not support video)";
 const ERROR_TOOL_IMAGE_PLACEHOLDER = "(image attached after the tool results)";
 
 /** An error tool result split into a text-only result and the images to send after the tool results. */
@@ -59,8 +63,43 @@ function replaceImagesWithPlaceholder(content: (TextContent | ImageContent)[], p
 	return result;
 }
 
-function downgradeUnsupportedImages<TApi extends Api>(messages: Message[], model: Model<TApi>): Message[] {
-	if (model.input.includes("image")) {
+type UserContentBlock = TextContent | ImageContent | AudioContent | VideoContent;
+
+function replaceUnsupportedUserMedia(
+	content: UserContentBlock[],
+	supported: { image: boolean; audio: boolean; video: boolean },
+): UserContentBlock[] {
+	const result: UserContentBlock[] = [];
+	let previousPlaceholder: string | undefined;
+
+	for (const block of content) {
+		let placeholder: string | undefined;
+		if (block.type === "image" && !supported.image) placeholder = NON_VISION_USER_IMAGE_PLACEHOLDER;
+		else if (block.type === "audio" && !supported.audio) placeholder = UNSUPPORTED_USER_AUDIO_PLACEHOLDER;
+		else if (block.type === "video" && !supported.video) placeholder = UNSUPPORTED_USER_VIDEO_PLACEHOLDER;
+
+		if (placeholder !== undefined) {
+			if (previousPlaceholder !== placeholder) {
+				result.push({ type: "text", text: placeholder });
+			}
+			previousPlaceholder = placeholder;
+			continue;
+		}
+
+		result.push(block);
+		previousPlaceholder = block.type === "text" ? block.text : undefined;
+	}
+
+	return result;
+}
+
+function downgradeUnsupportedMedia<TApi extends Api>(messages: Message[], model: Model<TApi>): Message[] {
+	const supported = {
+		image: model.input.includes("image"),
+		audio: model.input.includes("audio"),
+		video: model.input.includes("video"),
+	};
+	if (supported.image && supported.audio && supported.video) {
 		return messages;
 	}
 
@@ -68,11 +107,11 @@ function downgradeUnsupportedImages<TApi extends Api>(messages: Message[], model
 		if (msg.role === "user" && Array.isArray(msg.content)) {
 			return {
 				...msg,
-				content: replaceImagesWithPlaceholder(msg.content, NON_VISION_USER_IMAGE_PLACEHOLDER),
+				content: replaceUnsupportedUserMedia(msg.content, supported),
 			};
 		}
 
-		if (msg.role === "toolResult") {
+		if (msg.role === "toolResult" && !supported.image) {
 			return {
 				...msg,
 				content: replaceImagesWithPlaceholder(msg.content, NON_VISION_TOOL_IMAGE_PLACEHOLDER),
@@ -98,10 +137,10 @@ export function transformMessages<TApi extends Api>(
 	// Normalize null/undefined content from untyped callers (custom tools, hand-built
 	// histories, old session files) so downstream code can rely on the type contract.
 	const normalizedMessages = messages.map((msg) => (msg.content == null ? { ...msg, content: [] } : msg));
-	const imageAwareMessages = downgradeUnsupportedImages(normalizedMessages, model);
+	const mediaAwareMessages = downgradeUnsupportedMedia(normalizedMessages, model);
 
-	// First pass: transform messages (unsupported image downgrade, thinking blocks, tool call ID normalization)
-	const transformed = imageAwareMessages.map((msg) => {
+	// First pass: transform messages (unsupported media downgrade, thinking blocks, tool call ID normalization)
+	const transformed = mediaAwareMessages.map((msg) => {
 		// System and user messages pass through unchanged
 		if (msg.role === "system" || msg.role === "user") {
 			return msg;

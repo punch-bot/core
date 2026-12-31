@@ -19,6 +19,7 @@ import { calculateCost } from "../models.ts";
 import type {
 	Api,
 	AssistantMessage,
+	AudioContent,
 	ImageContent,
 	Model,
 	StopReason,
@@ -48,7 +49,7 @@ import {
 	resolveGrammarConstrainedSampling,
 	resolveJsonSchemaStrictSampling,
 } from "./constrained-sampling.ts";
-import { transformMessages } from "./transform-messages.ts";
+import { transformMessages, UNSUPPORTED_USER_VIDEO_PLACEHOLDER } from "./transform-messages.ts";
 
 // =============================================================================
 // Utilities
@@ -78,6 +79,31 @@ function parseTextSignature(
 		}
 	}
 	return { id: signature };
+}
+
+function parsePcmSampleRate(mimeType: string): number | undefined {
+	if (!/^audio\/pcm(?:\s*;|$)/i.test(mimeType)) return undefined;
+	const match = mimeType.match(/;\s*(?:sample_rate|rate)\s*=\s*(\d+)/i);
+	if (!match) return undefined;
+	const rate = Number.parseInt(match[1], 10);
+	return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+}
+
+function convertResponsesAudio(item: AudioContent): ResponseInputContent {
+	const sampleRate = parsePcmSampleRate(item.mimeType);
+	if (sampleRate !== undefined) {
+		// openai SDK 7.59 does not type the Responses audio_url/format shape yet.
+		return {
+			type: "input_audio",
+			audio_url: `data:audio/pcm;base64,${item.data}`,
+			format: { type: "audio/pcm", sample_rate: sampleRate },
+		} as unknown as ResponseInputContent;
+	}
+	// openai SDK 7.59 does not type the Responses audio_url shape yet.
+	return {
+		type: "input_audio",
+		audio_url: `data:${item.mimeType};base64,${item.data}`,
+	} as unknown as ResponseInputContent;
 }
 
 type ToolResultOutputContent = Array<ResponseInputText | ResponseInputImage>;
@@ -346,11 +372,20 @@ function renderResponsesTranscript<TApi extends Api>(
 							text: sanitizeSurrogates(item.text),
 						} satisfies ResponseInputText;
 					}
+					if (item.type === "image") {
+						return {
+							type: "input_image",
+							detail: "auto",
+							image_url: `data:${item.mimeType};base64,${item.data}`,
+						} satisfies ResponseInputImage;
+					}
+					if (item.type === "audio") {
+						return convertResponsesAudio(item);
+					}
 					return {
-						type: "input_image",
-						detail: "auto",
-						image_url: `data:${item.mimeType};base64,${item.data}`,
-					} satisfies ResponseInputImage;
+						type: "input_text",
+						text: UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+					} satisfies ResponseInputText;
 				});
 				if (content.length === 0) continue;
 				messages.push({

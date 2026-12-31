@@ -2,12 +2,14 @@ import { createProvider, type Provider } from "../models.ts";
 import type {
 	AssistantMessage,
 	AssistantMessageEventStream,
+	AudioContent,
 	DeferredCancelOptions,
 	DeferredFetchOptions,
 	DeferredHandle,
 	ImageContent,
 	Message,
 	Model,
+	ModelInputModality,
 	SimpleStreamOptions,
 	StreamFunction,
 	StreamOptions,
@@ -17,6 +19,7 @@ import type {
 	ToolResultMessage,
 	TranscriptContext,
 	Usage,
+	VideoContent,
 } from "../types.ts";
 import { createAssistantMessageEventStream } from "../utils/event-stream.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
@@ -43,7 +46,7 @@ export interface FauxModelDefinition {
 	id: string;
 	name?: string;
 	reasoning?: boolean;
-	input?: ("text" | "image")[];
+	input?: ModelInputModality[];
 	inputLimits?: Model<string>["inputLimits"];
 	cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
 	contextWindow?: number;
@@ -166,7 +169,7 @@ function randomId(prefix: string): string {
 	return `${prefix}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
 }
 
-function contentToText(content: string | Array<TextContent | ImageContent>): string {
+function contentToText(content: string | Array<TextContent | ImageContent | AudioContent | VideoContent>): string {
 	if (typeof content === "string") {
 		return content;
 	}
@@ -175,7 +178,7 @@ function contentToText(content: string | Array<TextContent | ImageContent>): str
 			if (block.type === "text") {
 				return block.text;
 			}
-			return `[image:${block.mimeType}:${block.data.length}]`;
+			return `[${block.type}:${block.mimeType}:${block.data.length}]`;
 		})
 		.join("\n");
 }
@@ -491,7 +494,7 @@ export function createFauxCore(options: RegisterFauxProviderOptions) {
 					id: DEFAULT_MODEL_ID,
 					name: DEFAULT_MODEL_NAME,
 					reasoning: false,
-					input: ["text", "image"] as ("text" | "image")[],
+					input: ["text", "image"] as ModelInputModality[],
 					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 					contextWindow: 128000,
 					maxTokens: 16384,

@@ -7,6 +7,7 @@ import type {
 	KnownApi,
 	Model,
 	ModelInputLimits,
+	ModelInputModality,
 	ThinkingLevelMap,
 } from "../src/types.ts";
 import type { CatalogSources } from "./sources/index.ts";
@@ -107,6 +108,15 @@ export interface ModelsDevOptions<TApi extends Api> {
 	map?(model: Model<TApi>, source: ModelsDevModel): ChatModel | undefined;
 }
 
+/** Input modalities declared by a models.dev entry. `buildCatalog()` narrows these to what `model.api` actually sends. */
+export function modelsDevInputModalities(source: ModelsDevModel): ModelInputModality[] {
+	const input: ModelInputModality[] = ["text"];
+	if (source.imageInput) input.push("image");
+	if (source.audioInput) input.push("audio");
+	if (source.videoInput) input.push("video");
+	return input;
+}
+
 /** Map one models.dev provider's tool-capable chat models onto pi models. */
 export function modelsDevModels<TApi extends Api>(
 	ctx: ProviderContext,
@@ -126,7 +136,7 @@ export function modelsDevModels<TApi extends Api>(
 			provider: ctx.providerId,
 			baseUrl: options.baseUrl,
 			reasoning: source.reasoning,
-			input: source.imageInput ? ["text", "image"] : ["text"],
+			input: modelsDevInputModalities(source),
 			cost: modelsDevCost(source.cost),
 			contextWindow: source.contextWindow || options.defaultContextWindow || 4096,
 			maxTokens: source.maxTokens || options.defaultMaxTokens || 4096,

@@ -7,6 +7,7 @@ import type {
 	ImageModel,
 	KnownApi,
 	Model,
+	ModelInputModality,
 	OpenAICompletionsCompat,
 } from "../src/types.ts";
 import type { ApiCompatDefaults, ChatModel, ProviderContext, ProviderDefinition } from "./define.ts";
@@ -69,6 +70,24 @@ function applyModelsDevEffort(model: ChatModel, source: ModelsDevModel | undefin
 	if (!source?.reasoningOptions || !sendsNativeEffort(model)) return;
 	const map = getEffortThinkingLevelMap(source.reasoningOptions);
 	if (map) mergeThinking(model, map);
+}
+
+// Audio and video modalities that each chat API adapter actually sends when declared by models.dev.
+// OpenAI Responses video uses the Files API + video_read tool rather than a content part, so it is
+// opted in explicitly by the OpenAI provider rather than inherited from models.dev video entries
+// (e.g. Meta's Responses endpoint uses a different `input_video` part).
+const API_MODELS_DEV_MEDIA_MODALITIES: Partial<Record<Api, ReadonlySet<ModelInputModality>>> = {
+	"google-generative-ai": new Set<ModelInputModality>(["audio", "video"]),
+	"google-vertex": new Set<ModelInputModality>(["audio", "video"]),
+	"google-interactions": new Set<ModelInputModality>(["audio", "video"]),
+	"openai-responses": new Set<ModelInputModality>(["audio"]),
+};
+
+function restrictInputModalitiesForApi(model: ChatModel): void {
+	const allowed = API_MODELS_DEV_MEDIA_MODALITIES[model.api];
+	model.input = model.input.filter(
+		(modality) => modality === "text" || modality === "image" || allowed?.has(modality) === true,
+	);
 }
 
 function applyImageResizeDefaults(model: AnyModel): void {
@@ -137,6 +156,7 @@ export function buildCatalog(
 		}
 
 		for (const model of chat) {
+			restrictInputModalitiesForApi(model);
 			applyCompatDefaults(model, definition.compat);
 			applyDeepSeekCompatRules(model);
 			applyModelsDevEffort(model, ctx.modelsDevSource(model));

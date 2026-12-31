@@ -82,7 +82,12 @@ import {
 	isStrictToolLimitErrorMessage,
 	markStrictToolLimitsExceeded,
 } from "./strict-tool-limits.ts";
-import { splitErrorToolResultImages, transformMessages } from "./transform-messages.ts";
+import {
+	splitErrorToolResultImages,
+	transformMessages,
+	UNSUPPORTED_USER_AUDIO_PLACEHOLDER,
+	UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+} from "./transform-messages.ts";
 
 export type BedrockThinkingDisplay = "summarized" | "omitted";
 
@@ -1062,8 +1067,12 @@ function convertMessages(
 							case "image":
 								content.push({ image: createImageBlock(c.mimeType, c.data) });
 								break;
-							default:
-								continue;
+							case "audio":
+								content.push({ text: UNSUPPORTED_USER_AUDIO_PLACEHOLDER });
+								break;
+							case "video":
+								content.push({ text: UNSUPPORTED_USER_VIDEO_PLACEHOLDER });
+								break;
 						}
 					}
 					if (content.length === 0) content.push({ text: EMPTY_TEXT_PLACEHOLDER });

@@ -1,4 +1,13 @@
-import type { AssistantMessage, ImageContent, Message, TextContent, TranscriptContext, Usage } from "../types.ts";
+import type {
+	AssistantMessage,
+	AudioContent,
+	ImageContent,
+	Message,
+	TextContent,
+	TranscriptContext,
+	Usage,
+	VideoContent,
+} from "../types.ts";
 import { getSystemMessageText } from "./text.ts";
 
 export interface ContextUsageEstimate {
@@ -14,6 +23,9 @@ export interface ContextUsageEstimate {
 
 const CHARS_PER_TOKEN = 3.5;
 const ESTIMATED_IMAGE_CHARS = 4800;
+// Fixed estimates so audio/video clips are never sized from their base64 payload length.
+const ESTIMATED_AUDIO_CHARS = 7000;
+const ESTIMATED_VIDEO_CHARS = 28000;
 
 export function calculateContextTokens(usage: Usage): number {
 	return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
@@ -27,11 +39,28 @@ function safeJsonStringify(value: unknown): string {
 	}
 }
 
-function estimateTextAndImageContentChars(content: string | Array<TextContent | ImageContent>): number {
+type MediaTextContent = TextContent | ImageContent | AudioContent | VideoContent;
+
+function estimateTextAndImageContentChars(content: string | readonly MediaTextContent[]): number {
 	if (typeof content === "string") return content.length;
 
 	let chars = 0;
-	for (const block of content) chars += block.type === "text" ? block.text.length : ESTIMATED_IMAGE_CHARS;
+	for (const block of content) {
+		switch (block.type) {
+			case "text":
+				chars += block.text.length;
+				break;
+			case "image":
+				chars += ESTIMATED_IMAGE_CHARS;
+				break;
+			case "audio":
+				chars += ESTIMATED_AUDIO_CHARS;
+				break;
+			case "video":
+				chars += ESTIMATED_VIDEO_CHARS;
+				break;
+		}
+	}
 	return chars;
 }
 
@@ -39,7 +68,7 @@ export function estimateTextTokens(text: string): number {
 	return Math.ceil(text.length / CHARS_PER_TOKEN);
 }
 
-export function estimateTextAndImageContentTokens(content: string | Array<TextContent | ImageContent>): number {
+export function estimateTextAndImageContentTokens(content: string | readonly MediaTextContent[]): number {
 	return Math.ceil(estimateTextAndImageContentChars(content) / CHARS_PER_TOKEN);
 }
 

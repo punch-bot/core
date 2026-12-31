@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `AudioContent` and `VideoContent` to `UserMessage.content` (tool results remain text and images) and extended `MODEL_INPUT_MODALITIES` with `"audio"` and `"video"`. Models whose API adapter sends them (`google-generative-ai`, `google-vertex`, `google-interactions` for audio/video, and `openai-responses` for audio) carry those modalities from `models.dev`; unsupported clips are replaced with text placeholders in `transformMessages()` and never sized from their base64 payload length.
+
 ## [1.10.2] - 2026-12-17
 
 ### Added

@@ -12,6 +12,7 @@ import { calculateCost, clampThinkingLevel } from "../models.ts";
 import type {
 	AssistantMessage,
 	AssistantMessageEvent,
+	AudioContent,
 	ImageContent,
 	Model,
 	SimpleStreamOptions,
@@ -20,6 +21,7 @@ import type {
 	StreamOptions,
 	TextContent,
 	TranscriptContext,
+	VideoContent,
 } from "../types.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
@@ -311,10 +313,19 @@ function convertMessages(model: Model<"google-interactions">, context: Transcrip
 	return steps;
 }
 
-function convertContent(content: TextContent | ImageContent): Interactions.TextContent | Interactions.ImageContent {
-	return content.type === "text"
-		? { type: "text", text: sanitizeSurrogates(content.text) }
-		: { type: "image", mime_type: content.mimeType, data: content.data };
+function convertContent(
+	content: TextContent | ImageContent | AudioContent | VideoContent,
+): Interactions.TextContent | Interactions.ImageContent | Interactions.AudioContent | Interactions.VideoContent {
+	switch (content.type) {
+		case "text":
+			return { type: "text", text: sanitizeSurrogates(content.text) };
+		case "image":
+			return { type: "image", mime_type: content.mimeType, data: content.data };
+		case "audio":
+			return { type: "audio", mime_type: content.mimeType, data: content.data };
+		case "video":
+			return { type: "video", mime_type: content.mimeType, data: content.data };
+	}
 }
 
 /** Builds the assistant message from step events and emits pi stream events. */

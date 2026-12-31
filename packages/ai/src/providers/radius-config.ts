@@ -1,5 +1,5 @@
 import type { OAuthCredential } from "../auth/types.ts";
-import type { ClassifierModel, ImageModel, Model, ThinkingLevelMap } from "../types.ts";
+import type { ClassifierModel, ImageModel, Model, ModelInputModality, ThinkingLevelMap } from "../types.ts";
 import { ownedSlice } from "../utils/text.ts";
 
 export const DEFAULT_RADIUS_GATEWAY = "https://radius.pi.dev";
@@ -9,7 +9,7 @@ export type RadiusGatewayModel = {
 	name: string;
 	reasoning: boolean;
 	thinkingLevelMap?: ThinkingLevelMap;
-	input: ("text" | "image")[];
+	input: ModelInputModality[];
 	cost: Model<"pi-messages">["cost"];
 	contextWindow: number;
 	maxTokens: number;

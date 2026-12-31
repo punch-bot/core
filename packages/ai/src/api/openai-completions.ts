@@ -91,7 +91,11 @@ import {
 	resolveSamplingParams,
 	thinkingBudgetForLevel,
 } from "./simple-options.ts";
-import { transformMessages } from "./transform-messages.ts";
+import {
+	transformMessages,
+	UNSUPPORTED_USER_AUDIO_PLACEHOLDER,
+	UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+} from "./transform-messages.ts";
 
 /**
  * Check if conversation messages contain tool calls or tool results.
@@ -1198,7 +1202,8 @@ export function convertMessages(
 								type: "text",
 								text: sanitizeSurrogates(item.text),
 							} satisfies ChatCompletionContentPartText;
-						} else {
+						}
+						if (item.type === "image") {
 							return {
 								type: "image_url",
 								image_url: {
@@ -1206,6 +1211,11 @@ export function convertMessages(
 								},
 							} satisfies ChatCompletionContentPartImage;
 						}
+						return {
+							type: "text",
+							text:
+								item.type === "audio" ? UNSUPPORTED_USER_AUDIO_PLACEHOLDER : UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+						} satisfies ChatCompletionContentPartText;
 					});
 				if (content.length === 0) continue;
 				params.push({

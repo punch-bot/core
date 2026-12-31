@@ -303,30 +303,28 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			return converted;
 		}
 		// Filter out ImageContent from all messages, replacing with text placeholder
+		const stripImages = <TBlock extends { type: string; text?: string }>(content: TBlock[]) =>
+			content
+				.map((c) =>
+					c.type === "image" ? ({ type: "text" as const, text: "Image reading is disabled." } as TBlock) : c,
+				)
+				.filter(
+					(c, i, arr) =>
+						// Dedupe consecutive "Image reading is disabled." texts
+						!(
+							c.type === "text" &&
+							c.text === "Image reading is disabled." &&
+							i > 0 &&
+							arr[i - 1].type === "text" &&
+							arr[i - 1].text === "Image reading is disabled."
+						),
+				);
 		return converted.map((msg) => {
-			if (msg.role === "user" || msg.role === "toolResult") {
-				const content = msg.content;
-				if (Array.isArray(content)) {
-					const hasImages = content.some((c) => c.type === "image");
-					if (hasImages) {
-						const filteredContent = content
-							.map((c) =>
-								c.type === "image" ? { type: "text" as const, text: "Image reading is disabled." } : c,
-							)
-							.filter(
-								(c, i, arr) =>
-									// Dedupe consecutive "Image reading is disabled." texts
-									!(
-										c.type === "text" &&
-										c.text === "Image reading is disabled." &&
-										i > 0 &&
-										arr[i - 1].type === "text" &&
-										(arr[i - 1] as { type: "text"; text: string }).text === "Image reading is disabled."
-									),
-							);
-						return { ...msg, content: filteredContent };
-					}
-				}
+			if (msg.role === "user" && Array.isArray(msg.content) && msg.content.some((c) => c.type === "image")) {
+				return { ...msg, content: stripImages(msg.content) };
+			}
+			if (msg.role === "toolResult" && msg.content.some((c) => c.type === "image")) {
+				return { ...msg, content: stripImages(msg.content) };
 			}
 			return msg;
 		});

@@ -1,4 +1,4 @@
-import { defineProvider, modelsDevModels } from "../define.ts";
+import { defineProvider, modelsDevInputModalities, modelsDevModels } from "../define.ts";
 import { googleThinkingLevels } from "../families/google.ts";
 import { modelsDevModelsOfType } from "../sources/models-dev.ts";
 import { GOOGLE_ALIAS_TARGETS } from "./google.ts";
@@ -24,7 +24,7 @@ export default defineProvider({
 					...model,
 					reasoning: source.reasoning,
 					...(thinkingLevelMap ? { thinkingLevelMap } : {}),
-					input: source.imageInput ? ["text", "image"] : ["text"],
+					input: modelsDevInputModalities(source),
 					cost: {
 						input: source.cost.input || 0,
 						output: source.cost.output || 0,
