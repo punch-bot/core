@@ -55,7 +55,7 @@ interface UploadedVideoEntry {
 }
 
 const sessionVideoUploads = new Map<string, Map<string, UploadedVideoEntry>>();
-let videoCleanupGeneration = 0;
+const hashingVideoSessions = new Map<string, Set<{ cleaned: boolean }>>();
 
 function deleteUploadedVideoOnce(entry: UploadedVideoEntry): void {
 	if (entry.deleted || !entry.deleteFile) return;
@@ -69,12 +69,15 @@ function deleteUploadedVideoEntry(entry: UploadedVideoEntry): void {
 }
 
 function cleanupSessionVideoUploads(sessionId?: string): void {
-	videoCleanupGeneration++;
 	if (sessionId) {
+		for (const token of hashingVideoSessions.get(sessionId) ?? []) token.cleaned = true;
 		const entries = sessionVideoUploads.get(sessionId);
 		sessionVideoUploads.delete(sessionId);
 		for (const entry of entries?.values() ?? []) deleteUploadedVideoEntry(entry);
 		return;
+	}
+	for (const tokens of hashingVideoSessions.values()) {
+		for (const token of tokens) token.cleaned = true;
 	}
 	for (const entries of sessionVideoUploads.values()) {
 		for (const entry of entries.values()) deleteUploadedVideoEntry(entry);
@@ -175,19 +178,36 @@ async function uploadVideosForRequest(
 		return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral: () => {} };
 	}
 
-	const startCleanupGeneration = videoCleanupGeneration;
-	// Hash all videos before touching sessionVideoUploads so a concurrent cleanupSessionResources()
-	// during hashing cannot detach the map before upload entries are registered.
-	const hashedVideos = await Promise.all(
-		videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, apiKey, video) })),
-	);
+	const hashingToken = cacheSessionId ? { cleaned: false } : undefined;
+	if (cacheSessionId && hashingToken) {
+		let tokens = hashingVideoSessions.get(cacheSessionId);
+		if (!tokens) {
+			tokens = new Set();
+			hashingVideoSessions.set(cacheSessionId, tokens);
+		}
+		tokens.add(hashingToken);
+	}
+	let hashedVideos: Array<{ video: VideoContent; cacheKey: string }>;
+	try {
+		// Hash all videos before touching sessionVideoUploads so a concurrent cleanupSessionResources()
+		// during hashing cannot detach the map before upload entries are registered.
+		hashedVideos = await Promise.all(
+			videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, apiKey, video) })),
+		);
+	} finally {
+		if (cacheSessionId && hashingToken) {
+			const tokens = hashingVideoSessions.get(cacheSessionId);
+			tokens?.delete(hashingToken);
+			if (tokens && tokens.size === 0) hashingVideoSessions.delete(cacheSessionId);
+		}
+	}
 	if (options?.signal?.aborted) {
 		throw new Error("Request was aborted");
 	}
 
-	// If cleanup ran while hashing was in flight, treat uploads as ephemeral so they are cleaned up
-	// when this request finishes instead of being left in a freshly recreated session entry.
-	const sessionId = videoCleanupGeneration === startCleanupGeneration ? cacheSessionId : undefined;
+	// If cleanup ran for this session (or globally) while hashing was in flight, treat uploads as
+	// ephemeral so they are cleaned up when this request finishes instead of leaking in the cache.
+	const sessionId = hashingToken?.cleaned ? undefined : cacheSessionId;
 	const cache = sessionId ? getOrCreateSessionVideoMap(sessionId) : new Map<string, UploadedVideoEntry>();
 	const expirySeconds = sessionId ? SESSION_VIDEO_UPLOAD_EXPIRY_SECONDS : EPHEMERAL_VIDEO_UPLOAD_EXPIRY_SECONDS;
 	const cleanupEphemeral = () => {

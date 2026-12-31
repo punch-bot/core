@@ -302,6 +302,84 @@ describe("openai-responses video upload and replay", () => {
 		expect(deletedIds).toEqual(["file_ephemeral_1"]);
 	});
 
+	it("keeps per-session video cache intact when an unrelated session cleans up during hashing", async () => {
+		let uploadCount = 0;
+		const deletedIds: string[] = [];
+		const fetch: FetchFunction = async (url, init) => {
+			const urlStr = String(url);
+			const method = (init?.method ?? "GET").toUpperCase();
+			if (urlStr.endsWith("/files") && method === "POST") {
+				uploadCount++;
+				return Response.json({ id: `file_iso_${uploadCount}`, object: "file", purpose: "user_data" });
+			}
+			if (urlStr.includes("/files/") && method === "DELETE") {
+				deletedIds.push(urlStr.split("/files/")[1]!);
+				return Response.json({ id: deletedIds.at(-1), deleted: true, object: "file" });
+			}
+			return sse([
+				{ type: "response.created", response: { id: "resp_iso" } },
+				{
+					type: "response.completed",
+					response: {
+						id: "resp_iso",
+						status: "completed",
+						output: [],
+						usage: { input_tokens: 10, output_tokens: 1, total_tokens: 11 },
+					},
+				},
+			]);
+		};
+
+		const originalDigest = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+		let cleanupTarget: string | undefined = "sess-other";
+		globalThis.crypto.subtle.digest = (async (...args: Parameters<SubtleCrypto["digest"]>) => {
+			const result = await originalDigest(...args);
+			if (cleanupTarget) {
+				const target = cleanupTarget;
+				cleanupTarget = undefined;
+				cleanupSessionResources(target);
+			}
+			return result;
+		}) as SubtleCrypto["digest"];
+
+		try {
+			const userMsg = { role: "user" as const, content: [sampleVideo], timestamp: 1 };
+			// Turn 1: unrelated sess-other cleans up mid-hash; sess-active must still cache file_iso_1.
+			await stream(videoModel, normalizeContext({ messages: [userMsg] }), {
+				apiKey: "sk-test",
+				sessionId: "sess-active",
+				fetch,
+				maxRetries: 0,
+			}).result();
+
+			// Turn 2: reuses file_iso_1 without re-uploading or deleting.
+			await stream(videoModel, normalizeContext({ messages: [userMsg] }), {
+				apiKey: "sk-test",
+				sessionId: "sess-active",
+				fetch,
+				maxRetries: 0,
+			}).result();
+			expect(uploadCount).toBe(1);
+			expect(deletedIds).toEqual([]);
+
+			// Turn 3: cleaning up sess-target itself mid-hash makes that upload ephemeral and deletes it.
+			cleanupTarget = "sess-target";
+			await stream(videoModel, normalizeContext({ messages: [userMsg] }), {
+				apiKey: "sk-test",
+				sessionId: "sess-target",
+				fetch,
+				maxRetries: 0,
+			}).result();
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(uploadCount).toBe(2);
+			expect(deletedIds).toEqual(["file_iso_2"]);
+		} finally {
+			globalThis.crypto.subtle.digest = originalDigest;
+			cleanupSessionResources("sess-active");
+			cleanupSessionResources("sess-target");
+		}
+	});
+
 	it("marks video only on OpenAI models and not on Azure or OpenAI Codex", () => {
 		expect(Object.values(OPENAI_MODELS).some((model) => model.input.includes("video"))).toBe(true);
 		for (const model of Object.values(AZURE_MODELS)) {
