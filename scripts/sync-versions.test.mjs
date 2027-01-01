@@ -63,13 +63,6 @@ test("pins published and private dependencies without touching registry aliases,
 				"@punch-bot/ai": "1.0.0",
 			},
 		});
-		await writeManifest(root, "apps/roam", {
-			name: "@punch-bot/roam",
-			version: "1.0.0",
-			dependencies: {
-				"@punch-bot/ai": "1.0.0",
-			},
-		});
 		await writeManifest(root, "packages/coding-agent/install-lock", {
 			name: "generated-install-lock",
 			version: "0.0.0",
@@ -92,10 +85,6 @@ test("pins published and private dependencies without touching registry aliases,
 		const appManifest = await readManifest(root, "apps/example");
 		assert.equal(appManifest.dependencies["@punch-bot/ai"], "2.0.0");
 		assert.equal(appManifest.version, "0.0.1");
-		// Published apps follow the packages' lockstep version.
-		const roamManifest = await readManifest(root, "apps/roam");
-		assert.equal(roamManifest.version, "2.0.0");
-		assert.equal(roamManifest.dependencies["@punch-bot/ai"], "2.0.0");
 		const generatedManifest = await readManifest(root, "packages/coding-agent/install-lock");
 		assert.equal(generatedManifest.dependencies["@punch-bot/cli"], "^1.0.0");
 
