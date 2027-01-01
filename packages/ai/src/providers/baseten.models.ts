@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/baseten.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const BASETEN_MODELS: ChatModelCatalog<typeof values, "baseten"> =
 	flattenChatModelCatalog("baseten", values);
@@ -12,3 +12,6 @@ export const BASETEN_IMAGE_MODELS: ImageModelCatalog<typeof values, "baseten"> =
 
 export const BASETEN_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "baseten"> =
 	flattenClassifierModelCatalog("baseten", values);
+
+export const BASETEN_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "baseten"> =
+	flattenRealtimeModelCatalog("baseten", values);

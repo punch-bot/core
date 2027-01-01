@@ -1,6 +1,16 @@
-import { CLASSIFIER_MODELS, IMAGE_MODELS, MODELS } from "../models.generated.ts";
+import { CLASSIFIER_MODELS, IMAGE_MODELS, MODELS, REALTIME_MODELS } from "../models.generated.ts";
 import { type CreateModelsOptions, createModels, type MutableModels, type Provider } from "../models.ts";
-import type { AnyModel, Api, ClassifierApi, ClassifierModel, ImageApi, ImageModel, Model } from "../types.ts";
+import type {
+	AnyModel,
+	Api,
+	ClassifierApi,
+	ClassifierModel,
+	ImageApi,
+	ImageModel,
+	Model,
+	RealtimeApi,
+	RealtimeModel,
+} from "../types.ts";
 import { amazonBedrockProvider } from "./amazon-bedrock.ts";
 import { antLingProvider } from "./ant-ling.ts";
 import { anthropicProvider } from "./anthropic.ts";
@@ -57,6 +67,7 @@ export type BuiltinProvider = keyof typeof MODELS;
 type BuiltinChatModelId<TProvider extends BuiltinProvider> = keyof (typeof MODELS)[TProvider];
 type BuiltinImageModelId<TProvider extends BuiltinProvider> = keyof (typeof IMAGE_MODELS)[TProvider];
 type BuiltinClassifierModelId<TProvider extends BuiltinProvider> = keyof (typeof CLASSIFIER_MODELS)[TProvider];
+type BuiltinRealtimeModelId<TProvider extends BuiltinProvider> = keyof (typeof REALTIME_MODELS)[TProvider];
 /** API ids of catalog entries. Built-in getters return `Model<Api>` shapes, not literal entry types. */
 type CatalogApi<TEntry> = TEntry extends { api: infer TApi extends string } ? TApi : never;
 
@@ -91,6 +102,16 @@ export function getBuiltinClassifierModel<
 	return (CLASSIFIER_MODELS as Record<string, Record<string, ClassifierModel<ClassifierApi>> | undefined>)[provider]?.[
 		modelId as string
 	] as ClassifierModel<CatalogApi<(typeof CLASSIFIER_MODELS)[TProvider][TModelId]>>;
+}
+
+/** Typed read of one generated built-in realtime model. */
+export function getBuiltinRealtimeModel<
+	TProvider extends BuiltinProvider,
+	TModelId extends BuiltinRealtimeModelId<TProvider>,
+>(provider: TProvider, modelId: TModelId): RealtimeModel<CatalogApi<(typeof REALTIME_MODELS)[TProvider][TModelId]>> {
+	return (REALTIME_MODELS as Record<string, Record<string, RealtimeModel<RealtimeApi>> | undefined>)[provider]?.[
+		modelId as string
+	] as RealtimeModel<CatalogApi<(typeof REALTIME_MODELS)[TProvider][TModelId]>>;
 }
 
 export function getBuiltinProviders(): BuiltinProvider[] {
@@ -130,8 +151,22 @@ export function getBuiltinClassifierModels<TProvider extends BuiltinProvider>(
 	>[];
 }
 
+export function getBuiltinRealtimeModels<TProvider extends BuiltinProvider>(
+	provider: TProvider,
+): RealtimeModel<CatalogApi<(typeof REALTIME_MODELS)[TProvider][BuiltinRealtimeModelId<TProvider>]>>[] {
+	const models = (REALTIME_MODELS as Record<string, Record<string, RealtimeModel<RealtimeApi>> | undefined>)[provider];
+	return Object.values(models ?? {}) as RealtimeModel<
+		CatalogApi<(typeof REALTIME_MODELS)[TProvider][BuiltinRealtimeModelId<TProvider>]>
+	>[];
+}
+
 export function getAllBuiltinModels<TProvider extends BuiltinProvider>(provider: TProvider): AnyModel[] {
-	return [...getBuiltinModels(provider), ...getBuiltinImageModels(provider), ...getBuiltinClassifierModels(provider)];
+	return [
+		...getBuiltinModels(provider),
+		...getBuiltinImageModels(provider),
+		...getBuiltinClassifierModels(provider),
+		...getBuiltinRealtimeModels(provider),
+	];
 }
 
 /**

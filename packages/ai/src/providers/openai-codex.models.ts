@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/openai-codex.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const OPENAI_CODEX_MODELS: ChatModelCatalog<typeof values, "openai-codex"> =
 	flattenChatModelCatalog("openai-codex", values);
@@ -12,3 +12,6 @@ export const OPENAI_CODEX_IMAGE_MODELS: ImageModelCatalog<typeof values, "openai
 
 export const OPENAI_CODEX_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "openai-codex"> =
 	flattenClassifierModelCatalog("openai-codex", values);
+
+export const OPENAI_CODEX_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "openai-codex"> =
+	flattenRealtimeModelCatalog("openai-codex", values);

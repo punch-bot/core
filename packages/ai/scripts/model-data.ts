@@ -15,7 +15,7 @@ export interface ModelDataManifest {
 }
 
 const MODEL_DATA_IMPORT_PATTERN =
-	/^import \{ [A-Z][A-Z0-9_]*_CLASSIFIER_MODELS, [A-Z][A-Z0-9_]*_IMAGE_MODELS, [A-Z][A-Z0-9_]*_MODELS \} from "\.\/providers\/([^"/]+)\.models\.ts";$/gm;
+	/^import \{ [A-Z][A-Z0-9_]*_CLASSIFIER_MODELS, [A-Z][A-Z0-9_]*_IMAGE_MODELS, [A-Z][A-Z0-9_]*_MODELS, [A-Z][A-Z0-9_]*_REALTIME_MODELS \} from "\.\/providers\/([^"/]+)\.models\.ts";$/gm;
 
 function sha256(value: string): string {
 	return createHash("sha256").update(value).digest("hex");
@@ -191,8 +191,36 @@ function validateModelValue(
 		) {
 			errors.push(`${label} has invalid contextWindow`);
 		}
+	} else if (value.type === "realtime") {
+		if (isInputModalityList(value.input) && !value.input.includes("audio")) {
+			errors.push(`${label} realtime model must include "audio" in input modalities`);
+		}
+		if (
+			typeof value.contextWindow !== "number" ||
+			!Number.isFinite(value.contextWindow) ||
+			value.contextWindow <= 0
+		) {
+			errors.push(`${label} has invalid contextWindow`);
+		}
+		if (
+			typeof value.inputSampleRate !== "number" ||
+			!Number.isFinite(value.inputSampleRate) ||
+			value.inputSampleRate <= 0
+		) {
+			errors.push(`${label} has invalid inputSampleRate`);
+		}
+		if (
+			typeof value.outputSampleRate !== "number" ||
+			!Number.isFinite(value.outputSampleRate) ||
+			value.outputSampleRate <= 0
+		) {
+			errors.push(`${label} has invalid outputSampleRate`);
+		}
+		if (!Array.isArray(value.voices) || !value.voices.every((voice) => typeof voice === "string")) {
+			errors.push(`${label} has invalid voices`);
+		}
 	} else if (value.type !== "image") {
-		errors.push(`${label} has type ${JSON.stringify(value.type)}, expected "chat", "image", or "classifier"`);
+		errors.push(`${label} has type ${JSON.stringify(value.type)}, expected "chat", "image", "classifier", or "realtime"`);
 	}
 	if (!isRecord(value.cost)) {
 		errors.push(`${label} has invalid cost metadata`);

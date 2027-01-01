@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/meta.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const META_MODELS: ChatModelCatalog<typeof values, "meta"> =
 	flattenChatModelCatalog("meta", values);
@@ -12,3 +12,6 @@ export const META_IMAGE_MODELS: ImageModelCatalog<typeof values, "meta"> =
 
 export const META_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "meta"> =
 	flattenClassifierModelCatalog("meta", values);
+
+export const META_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "meta"> =
+	flattenRealtimeModelCatalog("meta", values);

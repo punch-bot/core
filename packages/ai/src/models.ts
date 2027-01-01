@@ -49,8 +49,14 @@ import type {
 	ProviderClassifier,
 	ProviderHeaders,
 	ProviderImages,
+	ProviderRealtime,
 	ProviderRequestOptions,
 	ProviderStreams,
+	RealtimeApi,
+	RealtimeContext,
+	RealtimeModel,
+	RealtimeOptions,
+	RealtimeSession,
 	SimpleStreamOptions,
 	TranscriptContext,
 	Usage,
@@ -62,6 +68,7 @@ import {
 	assertClassifierInputSupported,
 	assertClassifierModel,
 	assertImageModel,
+	assertRealtimeModel,
 	classifierErrorResult,
 	getModelType,
 	imageErrorResult,
@@ -128,8 +135,9 @@ export type ModelsDeferredFetchOptions = DeferredFetchOptions & ModelsRequestTra
 export type ModelsDeferredCancelOptions = DeferredCancelOptions & ModelsRequestTransforms;
 export type ModelsImagesOptions = ImagesOptions & ModelsRequestTransforms;
 export type ModelsClassifierOptions = ClassifierOptions & ModelsRequestTransforms;
+export type ModelsRealtimeOptions = RealtimeOptions & ModelsRequestTransforms;
 
-const KNOWN_MODEL_TYPES: Record<ModelType, true> = { chat: true, image: true, classifier: true };
+const KNOWN_MODEL_TYPES: Record<ModelType, true> = { chat: true, image: true, classifier: true, realtime: true };
 
 /** Models from stores and remote sources may have types that only newer versions know. */
 function hasKnownModelType(model: AnyModel): boolean {
@@ -142,7 +150,11 @@ function withKnownModelTypes(entry: ModelsStoreEntry): ModelsStoreEntry {
 }
 
 /** Any model a provider with chat APIs `TApi` can list. */
-type ProviderModel<TApi extends Api> = Model<TApi> | ImageModel<ImageApi> | ClassifierModel<ClassifierApi>;
+type ProviderModel<TApi extends Api> =
+	| Model<TApi>
+	| ImageModel<ImageApi>
+	| ClassifierModel<ClassifierApi>
+	| RealtimeModel<RealtimeApi>;
 
 /**
  * A provider is the concrete runtime unit. It owns id/name/base metadata,
@@ -252,6 +264,13 @@ export interface Provider<TApi extends Api = Api> {
 		context: ClassifierContext,
 		options?: ClassifierOptions,
 	): Promise<ClassifierResult>;
+
+	/** Present when the provider supports realtime voice sessions. */
+	connectRealtime?(
+		model: RealtimeModel<RealtimeApi>,
+		context: RealtimeContext,
+		options?: RealtimeOptions,
+	): Promise<RealtimeSession>;
 }
 
 /**
@@ -372,6 +391,13 @@ export interface Models {
 		context: ClassifierContext,
 		options?: ModelsClassifierOptions,
 	): Promise<ClassifierResult>;
+
+	/** Open a bidirectional realtime voice session through the owning provider with auth resolved like other operations. */
+	connectRealtime(
+		model: RealtimeModel<RealtimeApi>,
+		context: RealtimeContext,
+		options?: ModelsRealtimeOptions,
+	): Promise<RealtimeSession>;
 }
 
 export interface MutableModels extends Models {
@@ -1054,6 +1080,20 @@ class ModelsImpl implements MutableModels {
 			return classifierErrorResult(model, error, options?.signal?.aborted);
 		}
 	}
+
+	async connectRealtime(
+		model: RealtimeModel<RealtimeApi>,
+		context: RealtimeContext,
+		options?: ModelsRealtimeOptions,
+	): Promise<RealtimeSession> {
+		assertRealtimeModel(model);
+		const provider = this.requireProvider(model);
+		if (!provider.connectRealtime) {
+			throw new ModelsError("provider", `Provider ${model.provider} does not support realtime sessions`);
+		}
+		const { requestModel, requestOptions } = await this.applyAuth(model, options);
+		return provider.connectRealtime(requestModel, context, requestOptions);
+	}
 }
 
 export function createModels(options?: CreateModelsOptions): MutableModels {
@@ -1095,6 +1135,8 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	images?: Partial<Record<ImageApi, ProviderImages>>;
 	/** Classifier implementations keyed by `model.api`. */
 	classifiers?: Partial<Record<ClassifierApi, ProviderClassifier>>;
+	/** Realtime voice implementations keyed by `model.api`. */
+	realtime?: Partial<Record<RealtimeApi, ProviderRealtime>>;
 }
 
 /**
@@ -1113,11 +1155,20 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 	const byApi = single || !input.api ? undefined : (input.api as Partial<Record<string, ProviderStreams>>);
 	const images = input.images as Partial<Record<string, ProviderImages>> | undefined;
 	const classifiers = input.classifiers as Partial<Record<string, ProviderClassifier>> | undefined;
+	const realtime = input.realtime as Partial<Record<string, ProviderRealtime>> | undefined;
 	const streams = single ? [single] : Object.values(byApi ?? {}).filter((entry) => entry !== undefined);
 	const imageImplementations = Object.values(images ?? {}).filter((entry) => entry !== undefined);
 	const classifierImplementations = Object.values(classifiers ?? {}).filter((entry) => entry !== undefined);
-	if (streams.length === 0 && imageImplementations.length === 0 && classifierImplementations.length === 0) {
-		throw new Error(`Provider ${input.id}: at least one of "api", "images", or "classifiers" is required.`);
+	const realtimeImplementations = Object.values(realtime ?? {}).filter((entry) => entry !== undefined);
+	if (
+		streams.length === 0 &&
+		imageImplementations.length === 0 &&
+		classifierImplementations.length === 0 &&
+		realtimeImplementations.length === 0
+	) {
+		throw new Error(
+			`Provider ${input.id}: at least one of "api", "images", "classifiers", or "realtime" is required.`,
+		);
 	}
 
 	const baselineModels = input.models;
@@ -1264,6 +1315,15 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 				);
 			}
 			return implementation.classify(model, context, options);
+		};
+	}
+	if (realtime && realtimeImplementations.length > 0) {
+		provider.connectRealtime = async (model, context, options) => {
+			const implementation = realtime[model.api];
+			if (!implementation) {
+				throw new ModelsError("provider", `Provider ${input.id} has no realtime implementation for "${model.api}"`);
+			}
+			return implementation.connectRealtime(model, context, options);
 		};
 	}
 

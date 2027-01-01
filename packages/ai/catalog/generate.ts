@@ -30,6 +30,8 @@ import type {
 	ImageModel,
 	Model,
 	ModelType,
+	RealtimeApi,
+	RealtimeModel,
 } from "../src/types.ts";
 import { buildCatalog, type ProviderCatalog } from "./build.ts";
 import { PROVIDERS } from "./providers/index.ts";
@@ -101,7 +103,8 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 	// Providers without any models are left out, as if they did not exist.
 	const providers: Record<string, ProviderCatalog> = Object.fromEntries(
 		Object.entries(catalogs).filter(
-			([, catalog]) => catalog.chat.length + catalog.image.length + catalog.classifier.length > 0,
+			([, catalog]) =>
+				catalog.chat.length + catalog.image.length + catalog.classifier.length + catalog.realtime.length > 0,
 		),
 	);
 
@@ -109,15 +112,18 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 	const jsonChatProviders: Record<string, Record<string, Model<Api> & { type: "chat" }>> = {};
 	const jsonImageProviders: Record<string, Record<string, ImageModel<ImageApi>>> = {};
 	const jsonClassifierProviders: Record<string, Record<string, ClassifierModel<ClassifierApi>>> = {};
+	const jsonRealtimeProviders: Record<string, Record<string, RealtimeModel<RealtimeApi>>> = {};
 	const jsonAllProviders: Record<string, CatalogEntry[]> = {};
 	for (const providerId of sortedProviderIds) {
 		jsonChatProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].chat));
 		jsonImageProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].image));
 		jsonClassifierProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].classifier));
+		jsonRealtimeProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].realtime));
 		jsonAllProviders[providerId] = [
 			...Object.values(jsonChatProviders[providerId]),
 			...Object.values(jsonImageProviders[providerId]),
 			...Object.values(jsonClassifierProviders[providerId]),
+			...Object.values(jsonRealtimeProviders[providerId]),
 		];
 	}
 
@@ -194,17 +200,21 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 					`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_IMAGE_MODELS`;
 				const classifierCatalogConstName = (providerId: string) =>
 					`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_CLASSIFIER_MODELS`;
+				const realtimeCatalogConstName = (providerId: string) =>
+					`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_REALTIME_MODELS`;
 				const generatedShardFiles = new Set<string>();
 				for (const providerId of sortedProviderIds) {
 					let output = generatedHeader;
 					output += `import values from "./data/${providerId}.json" with { type: "json" };\n`;
-					output += `import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";\n\n`;
+					output += `import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";\n\n`;
 					output += `export const ${catalogConstName(providerId)}: ChatModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
 					output += `\tflattenChatModelCatalog(${JSON.stringify(providerId)}, values);\n\n`;
 					output += `export const ${imageCatalogConstName(providerId)}: ImageModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
 					output += `\tflattenImageModelCatalog(${JSON.stringify(providerId)}, values);\n\n`;
 					output += `export const ${classifierCatalogConstName(providerId)}: ClassifierModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
-					output += `\tflattenClassifierModelCatalog(${JSON.stringify(providerId)}, values);\n`;
+					output += `\tflattenClassifierModelCatalog(${JSON.stringify(providerId)}, values);\n\n`;
+					output += `export const ${realtimeCatalogConstName(providerId)}: RealtimeModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
+					output += `\tflattenRealtimeModelCatalog(${JSON.stringify(providerId)}, values);\n`;
 					const filename = `${providerId}.models.ts`;
 					generatedShardFiles.add(filename);
 					writeFileSync(join(providersDir, filename), output);
@@ -215,7 +225,7 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 
 				let output = generatedHeader;
 				for (const providerId of sortedProviderIds) {
-					output += `import { ${classifierCatalogConstName(providerId)}, ${imageCatalogConstName(providerId)}, ${catalogConstName(providerId)} } from "./providers/${providerId}.models.ts";\n`;
+					output += `import { ${classifierCatalogConstName(providerId)}, ${imageCatalogConstName(providerId)}, ${catalogConstName(providerId)}, ${realtimeCatalogConstName(providerId)} } from "./providers/${providerId}.models.ts";\n`;
 				}
 				output += `\nexport const MODELS: {\n`;
 				for (const providerId of sortedProviderIds) {
@@ -240,6 +250,14 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 				output += `} = {\n`;
 				for (const providerId of sortedProviderIds) {
 					output += `\t${JSON.stringify(providerId)}: ${classifierCatalogConstName(providerId)},\n`;
+				}
+				output += `};\n\nexport const REALTIME_MODELS: {\n`;
+				for (const providerId of sortedProviderIds) {
+					output += `\treadonly ${JSON.stringify(providerId)}: typeof ${realtimeCatalogConstName(providerId)};\n`;
+				}
+				output += `} = {\n`;
+				for (const providerId of sortedProviderIds) {
+					output += `\t${JSON.stringify(providerId)}: ${realtimeCatalogConstName(providerId)},\n`;
 				}
 				output += `};\n`;
 				writeFileSync(aggregatorPath, output);
@@ -297,7 +315,7 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 
 	for (const [provider, models] of Object.entries(providers)) {
 		console.log(
-			`  ${provider}: ${models.chat.length} chat models, ${models.image.length} image models, ${models.classifier.length} classifier models`,
+			`  ${provider}: ${models.chat.length} chat models, ${models.image.length} image models, ${models.classifier.length} classifier models, ${models.realtime.length} realtime models`,
 		);
 	}
 }

@@ -5,6 +5,7 @@
 ### Added
 
 - Added `AudioContent` and `VideoContent` to `UserMessage.content` (tool results remain text and images) and extended `MODEL_INPUT_MODALITIES` with `"audio"` and `"video"`. Models whose API adapter sends them (`google-generative-ai`, `google-vertex`, `google-interactions`, and `openai-responses`) carry those modalities; unsupported clips are replaced with text placeholders in `transformMessages()` and never sized from their base64 payload length. Video on `openai-responses` (GPT-6.3 Astra) uploads once per session through the Files API with an expiry, sends `input_video_reference` + server `video_read`, replays server video items, and deletes uploaded files on `cleanupSessionResources(sessionId)`.
+- Added realtime voice sessions (model type `"realtime"`, `RealtimeModel`, `RealtimeSession`, `RealtimeEvent`, `Models.connectRealtime()`, `createProvider({ realtime })`, and `fauxRealtimeProvider()`). Built-in Google Live (`api: "google-live"`) exposes Gemini Live models from models.dev v2 (`gemini-live-1`, `gemini-4-live`, `gemini-3.8-live`, and variants on `BidiGenerateContent`), streams raw PCM16 mono audio (16 kHz in / 24 kHz out), handles tool calls, cancellations, transcripts, per-modality audio usage cost on `turn_end`, context window compression, and transparent session resumption across server `GoAway` notices with a bounded audio reconnect buffer.
 
 ## [1.10.2] - 2026-12-17
 

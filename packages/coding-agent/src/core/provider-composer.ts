@@ -22,6 +22,8 @@ import {
 	type ProviderClassifier,
 	type ProviderHeaders,
 	type ProviderImages,
+	type ProviderRealtime,
+	type RealtimeApi,
 	type RefreshModelsContext,
 	type SimpleStreamOptions,
 	type StreamOptions,
@@ -112,8 +114,22 @@ export interface ProviderClassifierModelConfig extends ProviderModelConfigBase {
 	compat?: ClassifierModel<ClassifierApi>["compat"];
 }
 
+/** Realtime voice model configuration. */
+export interface ProviderRealtimeModelConfig extends ProviderModelConfigBase {
+	type: "realtime";
+	api?: RealtimeApi;
+	contextWindow: number;
+	inputSampleRate: number;
+	outputSampleRate: number;
+	voices: string[];
+}
+
 /** Configuration for a model within a provider. */
-export type ProviderModelConfig = ProviderChatModelConfig | ProviderImageModelConfig | ProviderClassifierModelConfig;
+export type ProviderModelConfig =
+	| ProviderChatModelConfig
+	| ProviderImageModelConfig
+	| ProviderClassifierModelConfig
+	| ProviderRealtimeModelConfig;
 
 /** Input type for the extension registerProvider API. */
 export interface ProviderConfigInput {
@@ -128,6 +144,7 @@ export interface ProviderConfigInput {
 	) => AssistantMessageEventStream;
 	images?: Partial<Record<ImageApi, ProviderImages>>;
 	classifiers?: Partial<Record<ClassifierApi, ProviderClassifier>>;
+	realtime?: Partial<Record<RealtimeApi, ProviderRealtime>>;
 	headers?: Record<string, string>;
 	authHeader?: boolean;
 	oauth?: ExtensionOAuthConfig;
@@ -326,6 +343,9 @@ function extensionModelFromDefinition(
 	}
 	if (definition.type === "classifier") {
 		return { ...definition, api: api as ClassifierApi, provider: providerId, baseUrl, headers: undefined };
+	}
+	if (definition.type === "realtime") {
+		return { ...definition, api: api as RealtimeApi, provider: providerId, baseUrl, headers: undefined };
 	}
 	return { ...definition, api: api as Api, provider: providerId, baseUrl, headers: undefined };
 }
@@ -720,6 +740,17 @@ export function composeModelProvider(
 					new Error(`Provider ${providerId} has no classifier implementation for "${model.api}"`),
 				),
 			);
+		};
+	}
+
+	const extensionRealtime = extension?.realtime;
+	const connectRealtime = base?.connectRealtime;
+	if (connectRealtime || Object.keys(extensionRealtime ?? {}).length > 0) {
+		provider.connectRealtime = async (model, context, options) => {
+			const implementation = extensionRealtime?.[model.api];
+			if (implementation) return implementation.connectRealtime(model, context, options);
+			if (connectRealtime) return connectRealtime(model, context, options);
+			throw new Error(`Provider ${providerId} has no realtime implementation for "${model.api}"`);
 		};
 	}
 

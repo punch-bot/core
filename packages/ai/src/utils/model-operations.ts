@@ -11,6 +11,8 @@ import type {
 	Model,
 	ModelType,
 	ModelTypeMap,
+	RealtimeApi,
+	RealtimeModel,
 } from "../types.ts";
 import { ModelsError } from "./models-error.ts";
 
@@ -39,6 +41,12 @@ export function assertImageModel(model: AnyModel): asserts model is ImageModel<I
 export function assertClassifierModel(model: AnyModel): asserts model is ClassifierModel<ClassifierApi> {
 	if (!isModelType(model, "classifier")) {
 		throw new ModelsError("provider", `Model ${model.provider}/${model.id} is not a classifier model`);
+	}
+}
+
+export function assertRealtimeModel(model: AnyModel): asserts model is RealtimeModel<RealtimeApi> {
+	if (!isModelType(model, "realtime")) {
+		throw new ModelsError("provider", `Model ${model.provider}/${model.id} is not a realtime model`);
 	}
 }
 

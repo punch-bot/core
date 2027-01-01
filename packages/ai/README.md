@@ -2,7 +2,7 @@
 
 Unified LLM API with provider collections, automatic auth resolution, token and cost tracking, and simple context persistence and hand-off to other models mid-session.
 
-**Note**: The chat catalog only includes models that support tool calling (function calling), as this is essential for agentic workflows. Image and classifier catalogs use their operation-specific capabilities.
+**Note**: The chat catalog only includes models that support tool calling (function calling), as this is essential for agentic workflows. Image, classifier, and realtime catalogs use their operation-specific capabilities.
 
 ## Table of Contents
 
@@ -30,6 +30,7 @@ Unified LLM API with provider collections, automatic auth resolution, token and 
 - [Image, Audio, and Video Input](#image-audio-and-video-input)
 - [Image Generation](#image-generation)
 - [Classification](#classification)
+- [Realtime Voice Sessions](#realtime-voice-sessions)
 - [Thinking/Reasoning](#thinkingreasoning)
   - [Unified Interface](#unified-interface-streamsimplecompletesimple)
   - [Provider-Specific Options](#provider-specific-options-streamcomplete)
@@ -1072,6 +1073,86 @@ createProvider({
   }
 });
 ```
+
+## Realtime Voice Sessions
+
+Realtime models (model type `"realtime"`) hold live bidirectional audio conversations over a persistent session. They are kept out of chat model lists and accessed with `getModelOfType('realtime', ...)` / `getModelsOfType('realtime')` and `models.connectRealtime(model, context, options)`.
+
+```typescript
+import { builtinModels } from '@punch-bot/ai/providers/all';
+
+const models = builtinModels();
+const model = models.getModelOfType('realtime', 'google', 'gemini-live-1')!;
+const controller = new AbortController();
+const session = await models.connectRealtime(
+  model,
+  {
+    systemPrompt: 'You are a concise voice assistant.',
+    tools: [/* existing Tool definitions */],
+  },
+  { voice: 'Kore', signal: controller.signal }
+);
+
+// Send raw PCM16 little-endian mono audio at model.inputSampleRate (16 kHz for Google Live)
+session.sendAudio(pcm16Chunk);
+// Or send text / tool results
+session.sendText('Hello');
+
+for await (const event of session) {
+  switch (event.type) {
+    case 'ready':
+      break;
+    case 'audio':
+      // Raw PCM16 little-endian mono at model.outputSampleRate (24 kHz for Google Live)
+      playPcm(event.data);
+      break;
+    case 'input_transcript':
+    case 'output_transcript':
+      process.stdout.write(event.delta);
+      break;
+    case 'interrupted':
+      dropQueuedPlayback();
+      break;
+    case 'tool_call':
+      session.sendToolResult(event.toolCall.id, await runTool(event.toolCall));
+      break;
+    case 'tool_cancelled':
+      cancelPendingTools(event.ids);
+      break;
+    case 'turn_end':
+      console.log(event.usage);
+      break;
+    case 'error':
+      console.error(event.error);
+      break;
+    case 'closed':
+      // Always the final event, emitted exactly once.
+      break;
+  }
+}
+```
+
+### Audio format and session contract
+
+- Audio in `sendAudio(pcm)` and `{ type: "audio", data }` events is raw PCM16 little-endian mono at `model.inputSampleRate` and `model.outputSampleRate`. `@punch-bot/ai` performs no resampling and includes no microphone or speaker code.
+- Events form a tagged union: `ready`, `audio`, `input_transcript`, `output_transcript`, `interrupted`, `tool_call`, `tool_cancelled`, `turn_end`, `error`, and `closed`. Every session emits `closed` exactly once as its final event.
+- Passing an `AbortSignal` closes the session; `session.close()` closes it explicitly. `session.endAudio?.()` signals the end of a spoken stream so server VAD flushes without waiting for silence. `session.interrupt?.()` is optional and provided only when the underlying protocol supports explicit client interruption.
+
+### Google Live (`google-live`)
+
+The `google` provider exposes `BidiGenerateContent` realtime models from models.dev v2 (`gemini-live-1`, `gemini-4-live`, `gemini-3.8-live`, and related preview models; `gemini-live-duplex-1` is excluded because it uses the separate Live Interactions API). Each model declares 16 kHz input, 24 kHz output, and its supported prebuilt voices.
+
+- Built on `@google/genai`'s live WebSocket client with `sessionResumption` and sliding-window `contextWindowCompression` enabled.
+- Transparently reconnects on server `GoAway` notices using the latest resumption handle, keeping the same `RealtimeSession` object alive. While reconnecting, outbound tool results and text are queued and flushed on the new socket, and outbound audio is buffered up to `maxReconnectAudioBufferBytes` (default 1 MiB); if that cap is exceeded, the oldest buffered audio is dropped and a non-fatal `error` event is emitted.
+- Tool calls cancelled by a user interruption arrive as `tool_cancelled` events, and late `sendToolResult()` calls for cancelled IDs are ignored.
+- `turn_end` computes per-modality `Usage` cost from `promptTokensDetails`, `cacheTokensDetails`, and `responseTokensDetails` against `model.cost.audioInput`, `model.cost.audioOutput`, and `model.cost.audioCacheRead`.
+- Google Live handles barge-in through automatic voice activity detection (`START_OF_ACTIVITY_INTERRUPTS`) and does not expose `session.interrupt`.
+- For models that reject `role: "model"` in `clientContent` (`gemini-live-1`, `gemini-4-live`) or require `historyConfig.initialHistoryInClientContent` not serialized by the pinned SDK (`gemini-3.8-live*`, `gemini-3.1-flash-live-preview`), multi-turn initial `context.messages` are folded into `systemInstruction` as text (non-text attachments are summarized as `[type: mimeType]`).
+
+### Testing and runnable example
+
+- `fauxRealtimeProvider()` creates a local fake realtime provider for deterministic offline tests; register its returned provider with `models.setProvider(faux.provider)`.
+- `packages/ai/examples/realtime-voice.ts` demonstrates sending a 16 kHz mono PCM/WAV file to `gemini-live-1` and saving the 24 kHz WAV reply. It requires `--api-key <key>` on the command line and refuses to run without it.
 
 ## Thinking/Reasoning
 

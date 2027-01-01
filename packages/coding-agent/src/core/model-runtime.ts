@@ -41,6 +41,7 @@ import {
 	type ModelsDeferredFetchOptions,
 	ModelsError,
 	type ModelsImagesOptions,
+	type ModelsRealtimeOptions,
 	type ModelsRefreshOptions,
 	type ModelsRefreshResult,
 	type ModelsRequestTransforms,
@@ -54,6 +55,11 @@ import {
 	type Provider,
 	type ProviderHeaders,
 	type ProviderRequestOptions,
+	type RealtimeApi,
+	type RealtimeContext,
+	type RealtimeModel,
+	type RealtimeOptions,
+	type RealtimeSession,
 	type SimpleStreamOptions,
 	type StreamOptions,
 } from "@punch-bot/ai";
@@ -64,6 +70,7 @@ import {
 	assertClassifierInputSupported,
 	assertClassifierModel,
 	assertImageModel,
+	assertRealtimeModel,
 	classifierErrorResult,
 	imageErrorResult,
 } from "@punch-bot/ai/utils/model-operations";
@@ -868,6 +875,19 @@ export class ModelRuntime implements Models {
 		} catch (error) {
 			return classifierErrorResult(model, error, options?.signal?.aborted);
 		}
+	}
+
+	async connectRealtime(
+		model: RealtimeModel<RealtimeApi>,
+		context: RealtimeContext,
+		options?: ModelsRealtimeOptions,
+	): Promise<RealtimeSession> {
+		assertRealtimeModel(model);
+		const prepared = await this.prepareRequest(model, options);
+		if (!prepared.provider.connectRealtime) {
+			throw new ModelsError("provider", `Provider ${model.provider} does not support realtime sessions`);
+		}
+		return prepared.provider.connectRealtime(prepared.model, context, prepared.options as RealtimeOptions);
 	}
 
 	login(

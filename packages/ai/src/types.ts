@@ -92,6 +92,10 @@ export type KnownClassifierApi =
 
 export type ClassifierApi = KnownClassifierApi | (string & {});
 
+export type KnownRealtimeApi = "google-live";
+
+export type RealtimeApi = KnownRealtimeApi | (string & {});
+
 export type KnownProvider =
 	| "amazon-bedrock"
 	| "ant-ling"
@@ -372,6 +376,32 @@ export interface ProviderClassifier {
 	): Promise<ClassifierResult>;
 }
 
+/** The uniform contract implemented by realtime voice API modules. */
+export interface ProviderRealtime {
+	connectRealtime(
+		model: RealtimeModel<RealtimeApi>,
+		context: RealtimeContext,
+		options?: RealtimeOptions,
+	): Promise<RealtimeSession>;
+}
+
+export interface RealtimeOptions extends ProviderRequestOptions<RealtimeModel<RealtimeApi>> {
+	/** Prebuilt voice name from `model.voices`. Provider default when omitted. */
+	voice?: string;
+	/** Request live transcription of user input audio when supported. Defaults to true. */
+	inputAudioTranscription?: boolean;
+	/** Request live transcription of model output audio when supported. Defaults to true. */
+	outputAudioTranscription?: boolean;
+	/** Optional session identifier. */
+	sessionId?: string;
+	/**
+	 * Maximum bytes of caller PCM audio buffered while reconnecting transparently (e.g. after GoAway).
+	 * When exceeded, the oldest buffered audio chunks are dropped and a non-fatal error event is emitted.
+	 * Defaults to 1 MiB.
+	 */
+	maxReconnectAudioBufferBytes?: number;
+}
+
 export interface ClassifierOptions extends ProviderRequestOptions<ClassifierModel<ClassifierApi>> {
 	/**
 	 * Divides the answer logits by this value before they are normalized into probabilities.
@@ -438,6 +468,12 @@ export type ClassifierFunction<TOptions extends ClassifierOptions = ClassifierOp
 	context: ClassifierContext,
 	options?: TOptions,
 ) => Promise<ClassifierResult>;
+
+export type RealtimeFunction<TOptions extends RealtimeOptions = RealtimeOptions> = (
+	model: RealtimeModel<RealtimeApi>,
+	context: RealtimeContext,
+	options?: TOptions,
+) => Promise<RealtimeSession>;
 
 export interface TextSignatureV1 {
 	v: 1;
@@ -977,11 +1013,65 @@ export interface ClassifierModel<TApi extends ClassifierApi> extends BaseModel<T
 	compat?: TApi extends "typesafe-system-one" | "cloudflare-workers-ai-system-one" ? SystemOneCompat : never;
 }
 
+export interface RealtimeContext {
+	systemPrompt?: string;
+	tools?: Tool[];
+	messages?: Message[];
+}
+
+export type RealtimeCloseReason = "closed" | "aborted" | "error";
+
+/**
+ * Events emitted by a `RealtimeSession`.
+ *
+ * Audio chunks are raw PCM16 little-endian mono at `model.outputSampleRate`.
+ * Exactly one `closed` event is emitted, always last, and nothing follows it.
+ */
+export type RealtimeEvent =
+	| { type: "ready" }
+	| { type: "audio"; data: Uint8Array }
+	| { type: "input_transcript"; delta: string }
+	| { type: "output_transcript"; delta: string }
+	| { type: "interrupted" }
+	| { type: "tool_call"; toolCall: ToolCall }
+	| { type: "tool_cancelled"; ids: string[] }
+	| { type: "turn_end"; usage: Usage }
+	| { type: "error"; error: Error }
+	| { type: "closed"; reason: RealtimeCloseReason; message?: string };
+
+/**
+ * Bidirectional realtime voice session. Audio sent to `sendAudio` must be raw PCM16
+ * little-endian mono at `model.inputSampleRate`.
+ */
+export interface RealtimeSession extends AsyncIterable<RealtimeEvent> {
+	sendAudio(pcm: Uint8Array): void;
+	/** Signal the end of the current audio stream so server VAD flushes without waiting for silence. */
+	endAudio?(): void;
+	sendText(text: string): void;
+	sendToolResult(id: string, content: string | (TextContent | ImageContent)[], isError?: boolean): void;
+	/** Interrupt ongoing model output when supported by the provider. */
+	interrupt?(): void;
+	close(): void;
+}
+
+/** Realtime voice model: usable with `connectRealtime()` only. */
+export interface RealtimeModel<TApi extends RealtimeApi> extends BaseModel<TApi> {
+	type: "realtime";
+	contextWindow: number;
+	/** Input PCM16 little-endian mono sample rate in Hz (e.g. 16000). */
+	inputSampleRate: number;
+	/** Output PCM16 little-endian mono sample rate in Hz (e.g. 24000). */
+	outputSampleRate: number;
+	/** Supported prebuilt voice names for speech output. */
+	voices: string[];
+}
+
 /** Model shape for each model type. */
 export interface ModelTypeMap {
 	chat: Model<Api>;
 	image: ImageModel<ImageApi>;
 	classifier: ClassifierModel<ClassifierApi>;
+	realtime: RealtimeModel<RealtimeApi>;
 }
 
 /** What a catalog entry is for. Decides which `Models` operation accepts it. */

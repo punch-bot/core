@@ -2,7 +2,7 @@
 // Do not edit manually - run 'npm run generate-models' to update
 
 import values from "./data/openrouter.json" with { type: "json" };
-import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";
+import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, flattenRealtimeModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog, type RealtimeModelCatalog } from "../model-catalog.ts";
 
 export const OPENROUTER_MODELS: ChatModelCatalog<typeof values, "openrouter"> =
 	flattenChatModelCatalog("openrouter", values);
@@ -12,3 +12,6 @@ export const OPENROUTER_IMAGE_MODELS: ImageModelCatalog<typeof values, "openrout
 
 export const OPENROUTER_CLASSIFIER_MODELS: ClassifierModelCatalog<typeof values, "openrouter"> =
 	flattenClassifierModelCatalog("openrouter", values);
+
+export const OPENROUTER_REALTIME_MODELS: RealtimeModelCatalog<typeof values, "openrouter"> =
+	flattenRealtimeModelCatalog("openrouter", values);
