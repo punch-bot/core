@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { SyntaxKind } from "typescript/unstable/ast";
+import { SyntaxKind } from "typescript/ast";
 import {
 	isCallExpression,
 	isExportDeclaration,
@@ -14,8 +14,19 @@ import {
 	isNoSubstitutionTemplateLiteral,
 	isPropertyAccessExpression,
 	isStringLiteral,
-} from "typescript/unstable/ast/is";
-import { API } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { serverFS } from "typescript/fs";
+import { API } from "typescript/sync";
+
+// The API takes every file system callback or a sentinel for it; the ones not served from memory read the disk.
+const OS_FILE_SYSTEM = {
+	directoryExists: serverFS.useOS,
+	getAccessibleEntries: serverFS.useOS,
+	realpath: serverFS.useOS,
+	stat: serverFS.useOS,
+	writeFile: serverFS.useOS,
+	removeFile: serverFS.useOS,
+};
 import { getPublicWorkspacePackages } from "./release-packages.mjs";
 
 // Packages without tsconfig.build.json are checked against a synthetic config.
@@ -169,18 +180,21 @@ for (const { configPath, importTargetsConfigPath, importTargets } of packages) {
 const api = new API({
 	cwd: process.cwd(),
 	fs: {
-		fileExists: (fileName) => (syntheticConfigs.has(resolve(fileName)) ? true : undefined),
-		readFile: (fileName) => syntheticConfigs.get(resolve(fileName)),
+		...OS_FILE_SYSTEM,
+		fileExists: (fileName) => (syntheticConfigs.has(resolve(fileName)) ? true : serverFS.useOS),
+		readFile: (fileName) => syntheticConfigs.get(resolve(fileName)) ?? serverFS.useOS,
 	},
 });
 try {
-	const snapshot = api.updateSnapshot({ openProjects: [...syntheticConfigs.keys(), ...packages.map(({ configPath }) => configPath)] });
+	const snapshot = api.createSnapshot({
+		openProjects: [...syntheticConfigs.keys(), ...packages.map(({ configPath }) => configPath)],
+	});
 	for (const { directory, sourceDirectory, manifest, configPath, importTargetsConfigPath } of packages) {
-		const project = snapshot.getProject(configPath);
+		const project = snapshot.getConfiguredProject(configPath);
 		const pkg = { manifest, directory, checkedSources: new Set() };
 		const diagnostics = project.program.getConfigFileParsingDiagnostics();
 		if (diagnostics.length > 0) throw new Error(diagnostics.map((diagnostic) => diagnostic.text).join("\n"));
-		const roots = new Set(project.rootFiles.map((file) => resolve(file)));
+		const roots = new Set(project.parsedCommandLine.fileNames.map((file) => resolve(file)));
 		const isPackageSource = (fileName) => {
 			if (/\.d\.[cm]?ts$/.test(fileName) || fileName.endsWith(".json")) return false;
 			const path = relative(sourceDirectory, resolve(fileName));
@@ -197,7 +211,7 @@ try {
 		}
 		// Package import targets and the local files they import are published even when the build skips them.
 		if (importTargetsConfigPath) {
-			const importTargetsProgram = snapshot.getProject(importTargetsConfigPath).program;
+			const importTargetsProgram = snapshot.getConfiguredProject(importTargetsConfigPath).program;
 			for (const fileName of importTargetsProgram.getSourceFileNames()) {
 				if (isPackageSource(fileName)) checkSource(importTargetsProgram.getSourceFile(fileName), pkg);
 			}

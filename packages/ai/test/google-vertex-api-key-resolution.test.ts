@@ -51,7 +51,7 @@ import { normalizeContext } from "../src/compat.ts";
 import type { Model } from "../src/types.ts";
 import { formatUserAgent } from "../src/utils/identity.ts";
 
-const PI_USER_AGENT = formatUserAgent();
+const PI_USER_AGENT = formatUserAgent({ client: "" });
 const model = googleVertexFixture();
 const context = normalizeContext({
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],

@@ -9,6 +9,7 @@ export function getClientIdentity(): ClientIdentity {
 	return {
 		userAgent: "short",
 		version: VERSION,
+		client: "pi-coding-agent",
 		attribution: PUNCH_ATTRIBUTION,
 	};
 }

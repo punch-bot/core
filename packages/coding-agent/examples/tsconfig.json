@@ -39,23 +39,17 @@
 			"@punch-bot/chord/http": [
 				"../../../packages/chord/src/node/http/index.ts"
 			],
+			"@punch-bot/chord/files": [
+				"../../../packages/chord/src/node/files/index.ts"
+			],
 			"@punch-bot/chord/workers": [
 				"../../../packages/chord/src/node/workers/index.ts"
-			],
-			"@punch-bot/chord/workers/child": [
-				"../../../packages/chord/src/node/workers/child.ts"
 			],
 			"@punch-bot/chord/plugins": [
 				"../../../packages/chord/src/node/plugins/index.ts"
 			],
 			"@punch-bot/chord/plugins/runtime": [
 				"../../../packages/chord/src/node/plugins/runtime.ts"
-			],
-			"@punch-bot/chord/app": [
-				"../../../packages/chord/src/node/app/index.ts"
-			],
-			"@punch-bot/chord/app/files": [
-				"../../../packages/chord/src/node/app/files-entry.ts"
 			],
 			"@punch-bot/chord/web": [
 				"../../../packages/chord/src/web/index.ts"

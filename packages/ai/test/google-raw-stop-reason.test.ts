@@ -77,6 +77,13 @@ vi.mock("@google/genai", () => {
 			ANY: "ANY",
 			VALIDATED: "VALIDATED",
 		},
+		MediaModality: {
+			AUDIO: "AUDIO",
+			DOCUMENT: "DOCUMENT",
+			IMAGE: "IMAGE",
+			TEXT: "TEXT",
+			VIDEO: "VIDEO",
+		},
 		GoogleGenAI,
 		ResourceScope: {
 			COLLECTION: "COLLECTION",
@@ -102,7 +109,7 @@ beforeEach(() => {
 	googleGenAiMock.streamChunks = undefined;
 });
 
-const PI_USER_AGENT = formatUserAgent();
+const PI_USER_AGENT = formatUserAgent({ client: "" });
 
 const context = normalizeContext({
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],

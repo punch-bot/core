@@ -3,7 +3,7 @@
 /**
  * Validates lockstep versions for published packages, then synchronizes
  * exact internal dependency versions in all workspace packages, including private ones,
- * and in the apps next to the packages directory (`apps/*`, never published).
+ * and in any apps next to the packages directory (`apps/*`).
  * Only dependencies on published packages are rewritten: private packages, such as the
  * fixtures in Chord's examples, are referenced by path or git URL and must stay that way.
  */

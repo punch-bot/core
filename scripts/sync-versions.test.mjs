@@ -55,6 +55,14 @@ test("pins published and private dependencies without touching registry aliases,
 				"@mariozechner/pi-ai": "npm:@punch-bot/ai@1.0.0",
 			},
 		});
+		await writeManifest(root, "apps/example", {
+			name: "example",
+			version: "0.0.1",
+			private: true,
+			dependencies: {
+				"@punch-bot/ai": "1.0.0",
+			},
+		});
 		await writeManifest(root, "packages/coding-agent/install-lock", {
 			name: "generated-install-lock",
 			version: "0.0.0",
@@ -74,6 +82,9 @@ test("pins published and private dependencies without touching registry aliases,
 		const privateManifest = await readManifest(root, "packages/private-app");
 		assert.equal(privateManifest.dependencies["@punch-bot/cli"], "2.0.0");
 		assert.equal(privateManifest.dependencies["@mariozechner/pi-ai"], "npm:@punch-bot/ai@1.0.0");
+		const appManifest = await readManifest(root, "apps/example");
+		assert.equal(appManifest.dependencies["@punch-bot/ai"], "2.0.0");
+		assert.equal(appManifest.version, "0.0.1");
 		const generatedManifest = await readManifest(root, "packages/coding-agent/install-lock");
 		assert.equal(generatedManifest.dependencies["@punch-bot/cli"], "^1.0.0");
 

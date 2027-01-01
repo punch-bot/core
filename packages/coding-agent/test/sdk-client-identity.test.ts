@@ -134,6 +134,7 @@ describe("createAgentSession client identity", () => {
 		expect(options?.identity).toEqual({
 			userAgent: "short",
 			version: VERSION,
+			client: "pi-coding-agent",
 			attribution: PUNCH_ATTRIBUTION,
 		});
 		expect(getAttributionHeaders(model, options?.identity)).toEqual({
@@ -149,6 +150,7 @@ describe("createAgentSession client identity", () => {
 		expect(nvidiaOptions?.identity).toEqual({
 			userAgent: "short",
 			version: VERSION,
+			client: "pi-coding-agent",
 			attribution: PUNCH_ATTRIBUTION,
 		});
 		expect(getAttributionHeaders(nvidiaModel, nvidiaOptions?.identity)).toEqual({

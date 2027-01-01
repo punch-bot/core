@@ -4,7 +4,7 @@ import { getModels, streamSimple } from "../src/compat.ts";
 describe("catalog thinking-off capabilities", () => {
 	it.each([
 		["opencode-go", "deepseek-v4.1-flash", true],
-		["moonshotai", "kimi-k2.7-code", false],
+		["moonshotai-cn", "kimi-k2.7-code", false],
 	] as const)("serializes supported thinking off for %s/%s", async (provider, id, supportsOff) => {
 		const model = getModels(provider).find((candidate) => candidate.id === id)!;
 		expect(model.thinkingLevelMap?.off !== null).toBe(supportsOff);

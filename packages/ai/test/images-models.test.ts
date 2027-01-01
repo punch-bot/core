@@ -338,7 +338,7 @@ describe("Models with image models", () => {
 				...implementations,
 			});
 
-		const message = 'at least one of "api", "images", or "classifiers"';
+		const message = 'at least one of "api", "images", "classifiers", or "realtime"';
 		expect(() => createEmptyProvider({})).toThrow(message);
 		expect(() => createEmptyProvider({ api: {} })).toThrow(message);
 		expect(() => createEmptyProvider({ images: {} })).toThrow(message);
