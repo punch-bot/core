@@ -6,7 +6,7 @@ import type { Api, FetchFunction, Model, ProviderResponse } from "../src/types.t
 import { formatUserAgent } from "../src/utils/identity.ts";
 import { mistralFixture } from "./test-models.ts";
 
-const PI_USER_AGENT = formatUserAgent();
+const PI_USER_AGENT = formatUserAgent({ client: "" });
 
 function createSseResponse(events: unknown[], headers?: Record<string, string>): Response {
 	const body = `${events.map((event) => `data: ${JSON.stringify(event)}`).join("\r\n\r\n")}\r\n\r\ndata: [DONE]\r\n\r\n`;

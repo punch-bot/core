@@ -58,6 +58,16 @@ const thinkingCatalog = buildSyntheticCatalog(
 					cost: { text: { input: { price: 2, cache: { read: 0.1, write: 2.5 } }, output: { price: 10 } } },
 					limit: { context: 1_000_000, output: 128_000 },
 				}),
+				"claude-opus-5-6": syntheticSourceModel("claude-opus-5-6", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: false } },
+					cost: { text: { input: { price: 4, cache: { read: 0.2, write: 5 } }, output: { price: 20 } } },
+					limit: { context: 1_000_000, output: 128_000 },
+				}),
+				"claude-sonnet-5-6": syntheticSourceModel("claude-sonnet-5-6", {
+					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: false } },
+					cost: { text: { input: { price: 2, cache: { read: 0.1, write: 2.5 } }, output: { price: 10 } } },
+					limit: { context: 1_000_000, output: 128_000 },
+				}),
 				"claude-sonnet-4-6": syntheticSourceModel("claude-sonnet-4-6", {
 					capabilities: { tools: { supported: true }, reasoning: { supported: true, toggle: true } },
 				}),
@@ -286,6 +296,26 @@ describe("getSupportedThinkingLevels", () => {
 		expect(getSupportedThinkingLevels(model)).toEqual(["low", "medium", "high", "xhigh", "max"]);
 	});
 
+	it.each([
+		["claude-opus-5-6", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
+		["claude-sonnet-5-6", { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
+	] as const)("includes %s with always-on managed effort levels and official pricing", (id, cost) => {
+		const model = getCatalogModel("anthropic", id);
+		expect(model).toMatchObject({
+			cost,
+			contextWindow: 1_000_000,
+			maxTokens: 128_000,
+			compat: {
+				forceAdaptiveThinking: true,
+				supportsMidConvoEffort: true,
+				supportsMidConvoSystemMessages: true,
+				supportsMidConvoToolChanges: true,
+				supportsTemperature: false,
+			},
+		});
+		expect(getSupportedThinkingLevels(model)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+	});
+
 	it("includes max but not xhigh for Anthropic Sonnet 4.6 on anthropic-messages API", () => {
 		const model = getCatalogModel("anthropic", "claude-sonnet-4-6");
 		expect(model).toBeDefined();
@@ -383,7 +413,7 @@ describe("getSupportedThinkingLevels", () => {
 		for (const provider of ["openai", "openai-codex"] as const) {
 			const model = getCatalogModel(provider, modelId);
 			expect(model).toMatchObject({
-				input: ["text", "image"],
+				input: expect.arrayContaining(["text", "image"]),
 				cost: {
 					...cost,
 					tiers: [

@@ -1,95 +1,56 @@
 // Runs `biome check --error-on-warnings` for the biome.json in the current directory.
 // Native Biome has no Android (Termux) binary. There, fall back to Biome's
 // Node WASM bindings, which check one file at a time.
-// A GritQL plugin costs far more than all built-in rules together, so plugins
-// with a prefilter below run only on files that can contain a match.
-// Usage: node scripts/biome-check.mjs [--write]
+// With --changed, only the files changed against origin/main (their merge base, uncommitted and untracked files
+// included) under the current directory: a run over every file costs ~20 CPU-seconds, a changed file milliseconds.
+// With files after --, only those (relative to the current directory; the pre-commit hook checks staged text so).
+// Usage: node scripts/biome-check.mjs [--write] [--changed | -- <file>...]
 import { execFileSync, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { matchesGlob, posix, resolve } from "node:path";
+import { matchesGlob } from "node:path";
 import { MemoryFileSystem, main, Workspace } from "@biomejs/wasm-nodejs";
 
+// Past this many changed files one run over everything is as cheap, and the command line stays short.
+const MAX_CHANGED = 500;
 const write = process.argv.includes("--write");
+const separator = process.argv.indexOf("--");
+const changed =
+	separator !== -1
+		? process.argv.slice(separator + 1)
+		: process.argv.includes("--changed")
+			? changedFiles()
+			: undefined;
+if (changed?.length === 0) process.exit(0);
 
-// Whitespace and comments. Every text splits into these in one way only, which avoids exponential backtracking.
-// Biome also reads U+200B as whitespace.
-const trivia = String.raw`(?:[\s\u200b]|/\*(?:[^*]|\*(?!/))*\*/|//[^\n\r\u2028\u2029]*[\n\r\u2028\u2029])*`;
-// The backslashes cover "c\hat", which --write turns into "chat" before the plugin runs.
-const chat = String.raw`["']\\?c\\?h\\?a\\?t["']`;
-
-// Text that every match of a plugin contains, by its path in biome.json. It may accept too much, never too little:
-// the plugin still decides what to report. Plugins without an entry run on all files.
-const pluginPrefilters = new Map([
-	// "chat" right after or before an equality operator.
-	["./scripts/biome/model-type-comparison.grit", new RegExp(`[!=]=${trivia}${chat}|${chat}${trivia}[!=]=`)],
-]);
-
-/** The JavaScript and TypeScript files below `path`, without node_modules, which biome.json excludes. */
-function scriptFiles(path) {
-	let entries;
-	try {
-		entries = readdirSync(path, { withFileTypes: true });
-	} catch (error) {
-		// Unreadable directories, and those a build deleted since they were listed, are left to Biome.
-		return error.code === "ENOTDIR" ? [path] : [];
-	}
-	return entries.flatMap((entry) => {
-		const child = `${path}/${entry.name}`;
-		if (entry.isDirectory()) return entry.name === "node_modules" ? [] : scriptFiles(child);
-		return /\.[cm]?[jt]sx?$/i.test(entry.name) ? [child] : [];
-	});
+/**
+ * The files changed against origin/main under the current directory, relative to it; undefined (check everything)
+ * without an origin/main or past MAX_CHANGED files, where one run over everything is as cheap and the command line
+ * stays short.
+ */
+function changedFiles() {
+	const git = (...args) => {
+		const result = spawnSync("git", args, { encoding: "utf8" });
+		return result.status === 0 ? result.stdout.split("\n").filter(Boolean) : undefined;
+	};
+	const [base] = git("merge-base", "origin/main", "HEAD") ?? [];
+	if (base === undefined) return undefined;
+	const files = new Set([
+		...(git("diff", "--name-only", "--relative", "--diff-filter=d", base) ?? []),
+		...(git("ls-files", "--others", "--exclude-standard") ?? []),
+	]);
+	return files.size > MAX_CHANGED ? undefined : [...files];
 }
-
-/** The text of a file, or undefined when it cannot be read. Biome decides whether that matters. */
-function readText(path) {
-	try {
-		// Reading a named pipe would block.
-		return statSync(path).isFile() ? readFileSync(path, "utf8") : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** biome.json with each prefiltered plugin moved to an override that names only its candidate files. */
-function narrowPlugins(configuration) {
-	const { plugins = [], ...rest } = configuration;
-	// The part of each include pattern before its first segment with glob syntax.
-	const roots = (configuration.files?.includes ?? ["**"])
-		.filter((pattern) => !pattern.startsWith("!"))
-		.map((pattern) => pattern.replace(/(^|\/)[^/]*[*?{[\\].*$/, "") || ".");
-	const contents = [...new Set(roots)].flatMap(scriptFiles).map((path) => [path, readText(path)]);
-	const overrides = [...(configuration.overrides ?? [])];
-	for (const plugin of plugins) {
-		const prefilter = pluginPrefilters.get(plugin);
-		if (!prefilter) continue;
-		// "*" stands in for characters that are special in a glob.
-		const includes = contents
-			.filter(([, content]) => content === undefined || prefilter.test(content))
-			.map(([path]) => path.replace(/[^\w\-./ ]+/g, "*"));
-		if (includes.length > 0) overrides.push({ includes, plugins: [plugin] });
-	}
-	return { ...rest, plugins: plugins.filter((plugin) => !pluginPrefilters.has(plugin)), overrides };
-}
-
-const configuration = narrowPlugins(JSON.parse(readFileSync("biome.json", "utf8")));
 
 // Same platform table as @biomejs/biome/bin/biome.
 const hasNativeBinary = ["win32", "darwin", "linux"].includes(process.platform) && ["x64", "arm64"].includes(process.arch);
 
 if (hasNativeBinary) {
 	const biomeBin = createRequire(import.meta.url).resolve("@biomejs/biome/bin/biome");
-	// Biome resolves the patterns in a configuration file from the directory the file is in. The path must be
-	// absolute: with a relative one, Biome also loads biome.json and rejects it as a second root configuration.
-	const configPath = resolve(`.biome-check-${process.pid}.json`);
-	const args = ["check", `--config-path=${configPath}`, "--error-on-warnings", ...(write ? ["--write"] : []), "."];
-	let result;
-	try {
-		writeFileSync(configPath, JSON.stringify(configuration));
-		result = spawnSync(process.execPath, [biomeBin, ...args], { stdio: "inherit" });
-	} finally {
-		rmSync(configPath, { force: true });
-	}
+	const paths =
+		changed === undefined ? ["."] : ["--no-errors-on-unmatched", "--files-ignore-unknown=true", "--", ...changed];
+	const args = ["check", "--error-on-warnings", ...(write ? ["--write"] : []), ...paths];
+	const result = spawnSync(process.execPath, [biomeBin, ...args], { stdio: "inherit" });
 	if (result.error) throw result.error;
 	process.exit(result.status ?? 1);
 }
@@ -97,12 +58,15 @@ if (hasNativeBinary) {
 // The WASM API has no CLI file scanner. Git supplies tracked and untracked
 // files while respecting .gitignore; biome.json supplies the include patterns.
 // A negated pattern also excludes everything below a matching directory.
+const configuration = JSON.parse(readFileSync("biome.json", "utf8"));
 const patterns = configuration.files?.includes ?? ["**"];
-const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
-	encoding: "utf8",
-})
-	.split("\0")
-	.filter(Boolean)
+const files = (
+	separator !== -1
+		? changed
+		: execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { encoding: "utf8" })
+				.split("\0")
+				.filter(Boolean)
+)
 	.filter((path) => {
 		let included = false;
 		for (const pattern of patterns) {
@@ -114,17 +78,12 @@ const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclud
 			}
 		}
 		return included;
-	});
+	})
+	.filter((path) => changed === undefined || changed.includes(path));
 
-// The WASM workspace cannot read the disk. GritQL plugins referenced by
-// biome.json must be preloaded into its in-memory file system, keyed by the
-// configured path relative to the project ("./a.grit" becomes "a.grit").
+// The WASM workspace cannot read the disk: each file's text is handed to it.
 main();
-const fileSystem = new MemoryFileSystem();
-for (const plugin of [configuration, ...configuration.overrides].flatMap(({ plugins = [] }) => plugins)) {
-	fileSystem.insert(posix.normalize(plugin), readFileSync(plugin));
-}
-const workspace = Workspace.withFileSystem(fileSystem);
+const workspace = Workspace.withFileSystem(new MemoryFileSystem());
 const { projectKey } = workspace.openProject({ path: process.cwd(), openUninitialized: true });
 workspace.updateSettings({ projectKey, configuration, workspaceDirectory: "./" });
 

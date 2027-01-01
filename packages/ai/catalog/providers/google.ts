@@ -6,30 +6,19 @@ import {
 	withInputLimits,
 } from "../define.ts";
 import { googleThinkingLevels } from "../families/google.ts";
-import { modelsDevCost, modelsDevModelsOfType } from "../sources/models-dev.ts";
-
-// Rolling aliases take their metadata from the model they currently point to.
-export const GOOGLE_ALIAS_TARGETS: Record<string, string> = {
-	"gemini-flash-latest": "gemini-3.5-flash",
-	"gemini-flash-lite-latest": "gemini-3.1-flash-lite",
-};
+import { modelsDevCost } from "../sources/models-dev.ts";
 
 // Prebuilt Gemini Live voices documented at https://ai.google.dev/gemini-api/docs/live-guide.
 const GOOGLE_LIVE_VOICES = ["Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"] as const;
 
 export default defineProvider({
 	id: "google",
-	models: (ctx) => {
-		const sources = new Map(
-			modelsDevModelsOfType(ctx.sources.modelsDev, "google", "chat").map((model) => [model.id, model]),
-		);
-		return modelsDevModels(ctx, "google", {
+	models: (ctx) =>
+		modelsDevModels(ctx, "google", {
 			api: "google-generative-ai",
 			baseUrl: "https://generativelanguage.googleapis.com/v1beta",
 			recordReasoning: false,
-			map: (model, aliasSource) => {
-				const target = GOOGLE_ALIAS_TARGETS[model.id];
-				const source = (target && sources.get(target)) || aliasSource;
+			map: (model, source) => {
 				const thinkingLevelMap = googleThinkingLevels(model.id, source.reasoningOptions);
 				return {
 					...model,
@@ -41,8 +30,7 @@ export default defineProvider({
 					maxTokens: source.maxTokens || 4096,
 				};
 			},
-		});
-	},
+		}),
 	realtime: (ctx) =>
 		modelsDevRealtime(ctx, "google", {
 			api: "google-live",

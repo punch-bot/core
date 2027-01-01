@@ -12,8 +12,18 @@ import {
 	isStringLiteral,
 	isVariableDeclaration,
 	skipOuterExpressions,
-} from "typescript/unstable/ast/is";
-import { API } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { serverFS } from "typescript/fs";
+import { API } from "typescript/sync";
+
+const OS_FILE_SYSTEM = {
+	directoryExists: serverFS.useOS,
+	getAccessibleEntries: serverFS.useOS,
+	realpath: serverFS.useOS,
+	stat: serverFS.useOS,
+	writeFile: serverFS.useOS,
+	removeFile: serverFS.useOS,
+};
 
 const IGNORED_DIRS = new Set([".git", "coverage", "dist", "fixtures", "node_modules"]);
 const DIRECT_LOOKUP_NAMES = new Set([
@@ -149,13 +159,14 @@ if (files.length > 0) {
 	const api = new API({
 		cwd: rootDir,
 		fs: {
-			fileExists: (fileName) => (resolve(fileName) === configPath ? true : undefined),
-			readFile: (fileName) => (resolve(fileName) === configPath ? config : undefined),
+			...OS_FILE_SYSTEM,
+			fileExists: (fileName) => (resolve(fileName) === configPath ? true : serverFS.useOS),
+			readFile: (fileName) => (resolve(fileName) === configPath ? config : serverFS.useOS),
 		},
 	});
 
 	try {
-		const program = api.updateSnapshot({ openProjects: [configPath] }).getProject(configPath).program;
+		const program = api.createSnapshot({ openProjects: [configPath] }).getConfiguredProject(configPath).program;
 		for (const file of files) {
 			const sourceFile = program.getSourceFile(resolve(file));
 			const directLookupFns = new Map();

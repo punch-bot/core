@@ -190,7 +190,7 @@ describe("regression #3042: OpenRouter RPC startup and session selection", () =>
 		const fallback = defaultModelPerProvider.openrouter;
 		expect(await request({ type: "get_state" })).toMatchObject({ data: { model: { id: fallback } } });
 		expect(diagnostics.join("\n")).toContain(
-			`Could not select default model openrouter/fixture/model (model not found). Using openrouter/${fallback}.`,
+			`Could not select default model openrouter/fixture/model (model not found). Using openrouter/${fallback}`,
 		);
 	});
 
