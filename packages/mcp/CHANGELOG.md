@@ -1,6 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### Added
+
+- `startMcpSignIn()`, `completeMcpSignIn()`, and `createMcpAuthProvider()` accept a `fetch` option for OAuth discovery, registration, code exchange, and token refreshes
+
+### Fixed
+
+- Importing the package no longer loads `undici` through the OAuth callback server's `node:http` import
 
 ## [1.10.2] - 2026-12-17
 

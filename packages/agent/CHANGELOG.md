@@ -1,6 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### Added
+
+- `AgentLoopConfig.missingToolError` (also on `Agent` and `runToolCall()`'s options): customizes the error text for calls naming a tool the loop does not have, instead of `Tool <name> not found`
+
+### Changed
+
+- `DEFAULT_AGENT_IDENTITY` includes `client: "pi-agent-core"` for first-party `pi.dev` requests while keeping `attribution: PUNCH_ATTRIBUTION`
 
 ## [1.10.2] - 2026-12-17
 

@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### Changed
+
+- `CODEMODE_DESCRIPTION` now tells models to use tools for files, commands and network requests because the sandbox has no Node or browser APIs
 
 ## [1.10.2] - 2026-12-17
 

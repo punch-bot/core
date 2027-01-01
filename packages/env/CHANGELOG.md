@@ -1,6 +1,31 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### Breaking Changes
+
+- `RemoteTerminal.foreground()` and the daemon's `ptyForeground` now return a tagged result. Check `kind` for `program`, `job` or `unknown` before reading a job's `pid` or `name`. Treat `unknown` as potentially busy.
+
+### Added
+
+- Added `pi-env http`, `openHttp()` and `connectionFetch()` for HTTP requests from the remote machine
+- Added `EnvPaths.uploads` and `remoteUploadsDir()` for the platform's uploads directory
+- Added `exitCode` and `exitedAfterMs` to `exec` timeout and abort errors when the command had already exited
+- Added `DaemonCommandsExecutionEnv` (runs commands in the daemon for reliable process-tree cleanup on Windows while keeping file operations on Node)
+- Added Windows ConPTY terminal support with a bundled console host and `THIRD_PARTY_NOTICES.md`
+- Added `pi-env install --managed-by NAME`, `--force`, `uninstall --keep-registration`, `uninstall --force`, and setup option listing
+
+### Changed
+
+- Aligned Windows config/family folders with macOS/Linux lowercase layout (`<home>\.config\pi`, lowercase subfolders)
+- `pi-env install` avoids downgrades and skips restarts when nothing changed. On macOS it starts the agent through Pi Roam when installed. `pi-env uninstall` revokes machine registration at Radius first.
+
+### Fixed
+
+- `RemoteExecutionEnv.writeFile()` stages writes over 512 KiB on daemons supporting `stagedWrite` so interrupted transfers leave the destination intact
+- Fixed kept terminals failing on macOS with long temporary paths and unexpected console windows when starting the daemon or SSH on Windows
+- Fixed daemon startup timeout counting `hello` wait time against the post-`hello` 30 s silence limit
+- Fixed Windows `exec` process-tree cleanup via Job Objects, background process stdout handle inheritance, and kept-terminal PTY/file-descriptor cleanup
 
 ## [1.10.2] - 2026-12-17
 

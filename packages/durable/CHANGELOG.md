@@ -1,6 +1,31 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### Breaking Changes
+
+- `Conversation.abort()` and `ConversationHandle.abort()` now return `Promise<ConversationAbortResult>`. Update declarations that expect `Promise<void>` and use `withdrawn` to recover queued inputs removed by the abort.
+- Removed `SummaryRequest.maxTokens`. Providers now size compaction summaries using the model and context limits.
+
+### Added
+
+- Added `AudioContent` and `VideoContent` handling in compaction, generation, and `fitImages()` ([#78](https://github.com/punch-bot/core/pull/78))
+- Added `recordUsage()`, the observe-only generation hook `onRunEnd()`, and `HookApi.agent()`
+- Added `ToolExecutionApi.caller` to distinguish model calls from tool calls. `ToolRegistration.subject(args, outcome?)` lets nested calls identify what they acted on, such as a file path.
+- Code mode can pause a script while all its nested calls wait, then resume it from the journal. `createCodemodeExtension()` preserves the original deadline for timed scripts.
+
+### Changed
+
+- `DEFAULT_HARNESS_IDENTITY` includes `client: "pi-durable"` for first-party `pi.dev` requests while keeping `attribution: PUNCH_ATTRIBUTION`
+- `bash` and `powershell` return up to 1 MiB of structured output to scripts and other tools, or more if `maxBytes` is higher. Wrappers that transform `api.output` must clear `api.outputWindow` to prevent callers from reading the original output.
+- `powershell` sets `POWERSHELL_TELEMETRY_OPTOUT=1` by default. Code mode explains how to invoke script-only tools. The `read` tool names the file in image results.
+
+### Fixed
+
+- Fixed compaction failing when thinking consumed the previous summary token budget
+- Shell timeouts report the exit code and run time in `ExecutionError.exited` when the shell exited before the deadline but a child kept its output open
+- Fixed `ConversationTranscript` gap stability, deduplication, and concurrent `fillGap()` coalescing
+- Fixed `read`, `edit`, and `write` tools stripping leading `@` or rewriting Unicode spaces in paths
 
 ## [1.10.2] - 2026-12-17
 

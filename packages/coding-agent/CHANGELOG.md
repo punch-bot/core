@@ -1,6 +1,44 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### New Features
+
+- **Media and voice APIs.** Send [audio and video](../ai/README.md#image-audio-and-video-input) to supported models or start a [realtime voice session](../ai/README.md#realtime-voice-sessions) with Google Live through `@punch-bot/ai`.
+- **Decision and image models.** [Declare models in `models.json`](docs/models.md#declare-decision-and-image-models) or customize built-ins with `classifierModelOverrides` and `imageModelOverrides`.
+- **New models.** Anthropic now offers Claude Opus 5.6 and Sonnet 5.6. Cloudflare Workers AI adds Clef 2 for classification.
+- **[Radius](docs/providers.md#radius) defaults and billing.** Radius can recommend a model when no explicit, resumed or saved choice applies. RPC clients receive a warning when the same model switches from plan credits to pay-as-you-go credits.
+- **Exact file paths.** File tools preserve leading `@` and Unicode spaces, so `@types/global.d.ts` and `会議　メモ.md` resolve as written.
+
+### Added
+
+- Added audio/video input handling in session compaction, SDK session cleanup (`cleanupSessionResources`), and virtual models ([#78](https://github.com/punch-bot/core/pull/78))
+- Added realtime model discovery and `ModelRuntime.connectRealtime()` for voice sessions ([#79](https://github.com/punch-bot/core/pull/79))
+- Added `ModelRuntime.dispose()` so retired runtimes stop refreshes/auth and wait for in-flight credential writes on session replacement
+- Added decision and image models (`"type": "classifier"` / `"type": "image"`), `imageModelOverrides`, and `classifierModelOverrides` in `models.json`
+- Added `ToolDefinition.directCallError(name, loadout)` for custom error text when a model directly invokes an inactive/codemode-only tool
+- Added Claude Opus 5.6 and Claude Sonnet 5.6 on `anthropic`, and Cloudflare Clef 2 (`@cf/cloudflare/clef-2`) on `cloudflare-workers-ai`
+- Radius sign-in accepts a pasted redirect URL and uses a free port if the callback port is busy
+
+### Changed
+
+- Updated `semver` to `7.8.6` (fixes GHSA-rfgr-cjwv-66j6) and `minimatch` to `11.0.13`
+- `getClientIdentity()` includes `client: "pi-coding-agent"` for first-party `pi.dev` requests while keeping `userAgent: "short"` (`punch-agent`) and `attribution: PUNCH_ATTRIBUTION`
+- Updated `defaultModelPerProvider.moonshotai` to `kimi-k3.1-pro`
+- Code mode explains how to call tools available only to scripts and which Node and browser APIs the sandbox lacks
+- The `read` tool names the file in image results. Extension and resource paths preserve Unicode spaces.
+- The `powershell` tool disables startup telemetry unless the environment already sets `POWERSHELL_TELEMETRY_OPTOUT`
+- The OAuth landing page follows the system light or dark theme
+
+### Fixed
+
+- Fixed the shell run time in `bash` timeout messages when a background process kept the output open after the shell exited
+- Fixed repeated shell lookups on Windows and SSH passphrase prompts during Git package update checks
+- Fixed fuzzy model searches such as `opus55` ranking Sonnet above Opus and scoped catalog refreshes leaving stale models available
+- Fixed OAuth refresh races on session replacement/exit and prevented `checkAuth()` from triggering token refreshes
+- Fixed `models.json` override headers losing to extension model headers, provider API routing for custom models before catalog refresh, and misspelled classifier APIs falling through to another classifier
+- Fixed Claude Opus/Sonnet 5.6 strict-tool rejections (`schema_enforcement_failed`), Gemini unversioned model aliases, and Radius cross-gateway credential/catalog reuse
+- Fixed file tools stripping leading `@` or rewriting Unicode spaces in paths
 
 ## [1.10.2] - 2026-12-17
 

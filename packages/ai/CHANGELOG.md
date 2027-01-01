@@ -1,11 +1,32 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### Breaking Changes
+
+- Implementations of `Models` must provide `connectRealtime()`. Update exhaustive handlers for the `realtime` model type and the `audio` and `video` blocks in user messages.
 
 ### Added
 
 - Added `AudioContent` and `VideoContent` to `UserMessage.content` (tool results remain text and images) and extended `MODEL_INPUT_MODALITIES` with `"audio"` and `"video"`. Models whose API adapter sends them (`google-generative-ai`, `google-vertex`, `google-interactions`, and `openai-responses`) carry those modalities; unsupported clips are replaced with text placeholders in `transformMessages()` and never sized from their base64 payload length. Video on `openai-responses` (GPT-6.3 Astra) uploads once per session through the Files API with an expiry, sends `input_video_reference` + server `video_read`, replays server video items, and deletes uploaded files on `cleanupSessionResources(sessionId)`.
 - Added realtime voice sessions (model type `"realtime"`, `RealtimeModel`, `RealtimeSession`, `RealtimeEvent`, `Models.connectRealtime()`, `createProvider({ realtime })`, and `fauxRealtimeProvider()`). Built-in Google Live (`api: "google-live"`) exposes Gemini Live models from models.dev v2 (`gemini-live-1`, `gemini-4-live`, `gemini-3.8-live`, and variants on `BidiGenerateContent`), streams raw PCM16 mono audio (16 kHz in / 24 kHz out), handles tool calls, cancellations, transcripts, per-modality audio usage cost on `turn_end`, context window compression, and transparent session resumption across server `GoAway` notices with a bounded audio reconnect buffer.
+- Added `@punch-bot/ai/providers/preferred` (`PREFERRED_PROVIDER_IDS`, `isPreferredProvider()`, `compareProviders()`), `@punch-bot/ai/providers/model-data-generated-at` (`getBuiltinModelDataGeneratedAt()`), `@punch-bot/ai/providers/openrouter-user-models` (`personalizeOpenRouterCatalog()`), and `@punch-bot/ai/utils/oauth-page` (`oauthPageHtml()`, `OAUTH_PAGE_STYLE`)
+- Added `mergeHeaders()`, `ClientIdentity.client` (appended only on first-party `pi.dev` requests), `AuthInteraction.catchRedirect`, `AuthPrompt.default`, `AuthEvent.verificationUriComplete`, `ModelsStoreEntry.source`, Radius credential `gateway` tracking, and `Provider.chatApis` / `classifierApis` / `imageApis`
+- Added classifier API registry (`registerClassifierApiProvider()`, `getClassifierApiProvider()`) to `@punch-bot/ai/compat` and added `pi-image` to the image API registry
+- Added Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet 5.6 (`claude-sonnet-5-6`) to `anthropic` and Cloudflare Clef 2 (`@cf/cloudflare/clef-2`) to `cloudflare-workers-ai` with per-model image limits (`inputLimits.images.maxPerRequest`)
+- Added `Provider.getDefaultModelId()` for account-specific recommendations. `radiusProvider()` and `createRadiusOAuth()` accept a `product` name for sign-in.
+- Added `thinkingConfig` and `requiresToolCallId` to Google Generative AI and Vertex model compatibility settings. Applications registering their own Google AI Ultra client can use Gemini Helium.
+
+### Changed
+
+- OAuth landing page follows system light/dark appearance
+
+### Fixed
+
+- Claude 5.6 treats `schema_enforcement_failed` as retryable. After a strict schema rejection, subsequent requests in the session send `strict: "prefer"` tools without strict enforcement.
+- Fixed Radius credentials and cached catalogs being reused across different `PI_RADIUS_GATEWAY` origins
+- Fixed `Models.checkAuth()` and `getAvailable()` refreshing expired OAuth tokens
+- Fixed Gemini models without numeric version segments (`gemini-pro-latest`, `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-helium`, etc.) receiving wrong thinking config, tool call IDs, strict tools, or pricing
 
 ## [1.10.2] - 2026-12-17
 

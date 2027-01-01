@@ -1,6 +1,40 @@
 # Changelog
 
-## [Unreleased]
+## [1.12.0] - 2027-01-01
+
+### Breaking Changes
+
+- `@punch-bot/chord/workers/child` is now `@punch-bot/chord/workers` (`processLock`, `processLockState`, error/report crossing, and start-set comparison)
+- `flushDir` moved from `@punch-bot/chord/app/files` to `@punch-bot/chord/files`
+- `BuildMemo` (`@punch-bot/chord/surfaces`) keeps base bundles only (`workerBase` removed with the workers component)
+- Opening a store upgrades its schema to version 4. Older versions can no longer open it.
+- Contract schemas are validated on first read. Keep schema objects immutable after declaration.
+- `watch()` on state members and derives now waits through initial failures for the first value. Read `.value` to surface a failure or set a deadline on the context.
+
+### Added
+
+- Added `@punch-bot/chord/files` (`FileWatcher`, `ContentReads`, `flushDir`)
+- Added `fetchPlugin()` to inspect a plugin before installing dependencies. Oversized npm archives raise `FetchRefused`. Use `plugins.acceptInstall()` to recognize external installs and `packageHashOf()` to compare manifests.
+- Added stacked plugin roots, `PluginRoot.only`, per-plugin selection with `select`, and `applyOnly()` to apply a subset of pending changes
+- Added `HostExports` for checking imports, `buildFailure()` for reporting failed builds, `CodeCache` for compiled scripts and `FacetCache` for test builds
+- Added `addMembers()` and `followedNames()` for contracts, `ctx.admittedOrigin` for calls, `host.usableRegistry()` for synchronous registry reads and `uuidv7()` for time-ordered IDs
+- Session summaries expose `headDevice` and `headAt`. Clients can track reloads with `reloadState()`, `applying()` and React's `useSettled()`.
+- Added `watchStore(member).subscribe(changed, onFirstFailure?)` and `Messages.reading()`
+
+### Changed
+
+- Facet import checks use esbuild's metafile. Plugin installs run commands in separate process groups so cancellation also stops child processes, and Git over SSH runs without prompts.
+- Plugin change detection compares files on disk with running code. A reload retires the previous registry composition even if its replacement fails.
+
+### Fixed
+
+- Fixed plugin discovery rejecting plugins whose `node_modules` contain another root's plugins, and fixed facets showing as dirty immediately after build when copying from newly watched folders
+- Fixed reloads retaining old plugin code through references, registries and stored errors. Failures after a reload commits are reported as `reload_step_failed`.
+- Fixed committed calls losing their results when admission changed and routines missing the first value of a source that needs a follower
+
+### Removed
+
+- Removed `@punch-bot/chord/app`, `@punch-bot/chord/app/files`, and the workers component (`createWorkers`, `workerMain`). Applications now manage their own workers with `host.route` and `createPluginRuntime`.
 
 ## [1.10.2] - 2026-12-17
 
