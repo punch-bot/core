@@ -26,7 +26,11 @@ import { getSystemMessageText, renderSystemMessageUpdate } from "../utils/text.t
 import { getCurrentTools, resolveTranscript } from "../utils/transcript.ts";
 import { getJsonSchemaToolParameters, resolveJsonSchemaStrictSampling } from "./constrained-sampling.ts";
 import { buildBaseOptions } from "./simple-options.ts";
-import { transformMessages } from "./transform-messages.ts";
+import {
+	transformMessages,
+	UNSUPPORTED_USER_AUDIO_PLACEHOLDER,
+	UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+} from "./transform-messages.ts";
 
 const MISTRAL_TOOL_CALL_ID_LENGTH = 9;
 const MAX_MISTRAL_ERROR_BODY_CHARS = 4000;
@@ -777,10 +781,15 @@ function toChatMessages(messages: Message[], supportsImages: boolean): MistralCh
 			}
 			const hadImages = msg.content.some((item) => item.type === "image");
 			const content: MistralContentChunk[] = msg.content
-				.filter((item) => item.type === "text" || supportsImages)
-				.map((item) => {
+				.filter((item) => item.type !== "image" || supportsImages)
+				.map((item): MistralContentChunk => {
 					if (item.type === "text") return { type: "text", text: sanitizeSurrogates(item.text) };
-					return { type: "image_url", imageUrl: `data:${item.mimeType};base64,${item.data}` };
+					if (item.type === "image")
+						return { type: "image_url", imageUrl: `data:${item.mimeType};base64,${item.data}` };
+					return {
+						type: "text",
+						text: item.type === "audio" ? UNSUPPORTED_USER_AUDIO_PLACEHOLDER : UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+					};
 				});
 			if (content.length > 0) {
 				result.push({ role: "user", content });

@@ -19,6 +19,7 @@ import {
 	lazyStream,
 	type Message,
 	type Model,
+	type ModelInputModality,
 	type ModelThinkingLevel,
 	type Provider,
 	type ThinkingLevelMap,
@@ -95,8 +96,8 @@ export interface VirtualModelDefinition<TState = unknown> {
 	 */
 	contextWindow?: number;
 	maxTokens?: number;
-	/** Input types accepted for selection. Defaults to text and images; routed models without image support get placeholders. */
-	input?: ("text" | "image")[];
+	/** Input types accepted for selection. Defaults to text and images; routed models without a modality get placeholders. */
+	input?: ModelInputModality[];
 	/** Pick the physical model, which must have credentials, and thinking level for one request. */
 	route(request: ModelRouteRequest<TState>): ModelRoute<TState> | Promise<ModelRoute<TState>>;
 }

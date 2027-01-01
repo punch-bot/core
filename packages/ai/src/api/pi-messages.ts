@@ -32,6 +32,7 @@ import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { SseDecoder } from "../utils/sse.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
 import { ownedSlice } from "../utils/text.ts";
+import { downgradeUnsupportedMedia } from "./transform-messages.ts";
 
 export interface PiMessagesOptions extends StreamOptions {
 	reasoning?: ThinkingLevel;
@@ -372,7 +373,7 @@ export const stream: StreamFunction<"pi-messages", PiMessagesOptions> = (
 
 			let payload: unknown = {
 				model: model.id,
-				context,
+				context: { ...context, messages: downgradeUnsupportedMedia(context.messages, model) },
 				options: {
 					temperature: options?.temperature,
 					maxTokens: options?.maxTokens,

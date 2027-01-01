@@ -62,7 +62,7 @@ export interface ModelsDevV2Model {
 		structured_output?: boolean;
 	};
 	limit?: { context?: number; input?: number; output?: number };
-	cost?: { text?: V2ModalityCost };
+	cost?: { text?: V2ModalityCost; audio?: V2ModalityCost };
 	api: Record<string, V2ApiEntry>;
 }
 
@@ -74,6 +74,9 @@ export interface ModelsDevCost {
 	output?: number;
 	cacheRead?: number;
 	cacheWrite?: number;
+	audioInput?: number;
+	audioOutput?: number;
+	audioCacheRead?: number;
 	/** Context-size tiers. Unlisted rates fall back to the base rates. */
 	tiers?: Array<{ above: number; input?: number; output?: number; cacheRead?: number; cacheWrite?: number }>;
 }
@@ -99,6 +102,8 @@ export interface ModelsDevModel {
 	/** Undefined when the model does not reason. */
 	reasoningOptions?: ModelsDevReasoningOption[];
 	imageInput: boolean;
+	audioInput: boolean;
+	videoInput: boolean;
 	textInput: boolean;
 	textOutput: boolean;
 	contextWindow?: number;
@@ -138,7 +143,23 @@ function normalizeCost(cost: ModelsDevV2Model["cost"]): ModelsDevCost {
 	const input = cost?.text?.input;
 	const output = cost?.text?.output;
 	const perToken = (unit: string | undefined) => unit === undefined || unit === "token";
-	if (!input || !output || !perToken(input.unit) || !perToken(output.unit)) return {};
+	const audioInput = cost?.audio?.input && perToken(cost.audio.input.unit) ? cost.audio.input : undefined;
+	const audioOutput = cost?.audio?.output && perToken(cost.audio.output.unit) ? cost.audio.output : undefined;
+	const hasText = Boolean(input && output && perToken(input.unit) && perToken(output.unit));
+
+	const audioFields: Pick<ModelsDevCost, "audioInput" | "audioOutput" | "audioCacheRead"> = {};
+	if (audioInput && (!hasText || audioInput.price !== input!.price)) {
+		audioFields.audioInput = audioInput.price;
+	}
+	if (audioOutput && (!hasText || audioOutput.price !== output!.price)) {
+		audioFields.audioOutput = audioOutput.price;
+	}
+	const textCacheRead = hasText ? input!.cache?.read : undefined;
+	if (audioInput?.cache?.read !== undefined && (!hasText || audioInput.cache.read !== textCacheRead)) {
+		audioFields.audioCacheRead = audioInput.cache.read;
+	}
+
+	if (!hasText) return audioFields;
 
 	// Only context-size overrides map onto pi's cost tiers. Region, service-tier,
 	// and time-based prices have no pi equivalent yet.
@@ -151,7 +172,7 @@ function normalizeCost(cost: ModelsDevV2Model["cost"]): ModelsDevCost {
 		}
 		return entry;
 	};
-	for (const override of input.overrides ?? []) {
+	for (const override of input!.overrides ?? []) {
 		const above = contextThreshold(override.when);
 		if (above === undefined) continue;
 		const entry = tier(above);
@@ -160,17 +181,18 @@ function normalizeCost(cost: ModelsDevV2Model["cost"]): ModelsDevCost {
 		const cacheWrite = cacheWritePrice(override.cache);
 		if (cacheWrite !== undefined) entry.cacheWrite = cacheWrite;
 	}
-	for (const override of output.overrides ?? []) {
+	for (const override of output!.overrides ?? []) {
 		const above = contextThreshold(override.when);
 		if (above === undefined) continue;
 		if (override.price !== undefined) tier(above).output = override.price;
 	}
 
 	return {
-		input: input.price,
-		output: output.price,
-		cacheRead: input.cache?.read,
-		cacheWrite: cacheWritePrice(input.cache),
+		input: input!.price,
+		output: output!.price,
+		cacheRead: input!.cache?.read,
+		cacheWrite: cacheWritePrice(input!.cache),
+		...audioFields,
 		...(tiers.size > 0 ? { tiers: [...tiers.values()] } : {}),
 	};
 }
@@ -197,6 +219,8 @@ export function normalizeModelsDevModel(model: ModelsDevV2Model): ModelsDevModel
 		reasoning: reasoning?.supported === true,
 		reasoningOptions: reasoning?.supported ? reasoningOptions(reasoning) : undefined,
 		imageInput: input.some((modality) => modality === "image" || modality.startsWith("image/")),
+		audioInput: input.some((modality) => modality === "audio" || modality.startsWith("audio/")),
+		videoInput: input.some((modality) => modality === "video" || modality.startsWith("video/")),
 		textInput: input.includes("text"),
 		textOutput: (model.modalities?.output ?? []).includes("text"),
 		contextWindow: model.limit?.context,
@@ -222,6 +246,9 @@ export function modelsDevCost(cost: ModelsDevCost): ModelCost {
 		output: cost.output || 0,
 		cacheRead: cost.cacheRead || 0,
 		cacheWrite: cost.cacheWrite || 0,
+		...(cost.audioInput !== undefined ? { audioInput: cost.audioInput } : {}),
+		...(cost.audioOutput !== undefined ? { audioOutput: cost.audioOutput } : {}),
+		...(cost.audioCacheRead !== undefined ? { audioCacheRead: cost.audioCacheRead } : {}),
 	};
 	const tiers = cost.tiers?.map((tier) => ({
 		inputTokensAbove: tier.above,

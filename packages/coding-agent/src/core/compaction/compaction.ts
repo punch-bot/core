@@ -274,6 +274,8 @@ export function shouldCompact(contextTokens: number, contextWindow: number, sett
 // ============================================================================
 
 const ESTIMATED_IMAGE_CHARS = 4800;
+const ESTIMATED_AUDIO_CHARS = 7000;
+const ESTIMATED_VIDEO_CHARS = 28000;
 
 function estimateTextAndImageContentChars(content: string | Array<{ type: string; text?: string }>): number {
 	if (typeof content === "string") {
@@ -286,6 +288,10 @@ function estimateTextAndImageContentChars(content: string | Array<{ type: string
 			chars += block.text.length;
 		} else if (block.type === "image") {
 			chars += ESTIMATED_IMAGE_CHARS;
+		} else if (block.type === "audio") {
+			chars += ESTIMATED_AUDIO_CHARS;
+		} else if (block.type === "video") {
+			chars += ESTIMATED_VIDEO_CHARS;
 		}
 	}
 	return chars;

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `AudioContent` and `VideoContent` to `UserMessage.content` (tool results remain text and images) and extended `MODEL_INPUT_MODALITIES` with `"audio"` and `"video"`. Models whose API adapter sends them (`google-generative-ai`, `google-vertex`, `google-interactions`, and `openai-responses`) carry those modalities; unsupported clips are replaced with text placeholders in `transformMessages()` and never sized from their base64 payload length. Video on `openai-responses` (GPT-6.3 Astra) uploads once per session through the Files API with an expiry, sends `input_video_reference` + server `video_read`, replays server video items, and deletes uploaded files on `cleanupSessionResources(sessionId)`.
+
 ## [1.10.2] - 2026-12-17
 
 ### Added

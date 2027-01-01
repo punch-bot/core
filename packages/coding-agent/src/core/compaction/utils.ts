@@ -123,7 +123,18 @@ export function serializeConversation(messages: Message[]): string {
 
 	for (const msg of messages) {
 		if (msg.role === "user") {
-			const content = contentText(msg.content, "");
+			const content =
+				typeof msg.content === "string"
+					? msg.content
+					: msg.content
+							.flatMap((block) => {
+								if (block.type === "text") return [block.text];
+								if (block.type === "audio" || block.type === "video") {
+									return [`[${block.type}: ${block.mimeType}]`];
+								}
+								return [];
+							})
+							.join("");
 			if (content) parts.push(`[User]: ${content}`);
 		} else if (msg.role === "assistant") {
 			const toolCalls: string[] = [];

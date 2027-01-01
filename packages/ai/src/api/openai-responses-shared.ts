@@ -19,6 +19,7 @@ import { calculateCost } from "../models.ts";
 import type {
 	Api,
 	AssistantMessage,
+	AudioContent,
 	ImageContent,
 	Model,
 	StopReason,
@@ -31,6 +32,7 @@ import type {
 	ToolCall,
 	TranscriptContext,
 	Usage,
+	VideoContent,
 } from "../types.ts";
 import { appendAssistantMessageDiagnostic } from "../utils/diagnostics.ts";
 import type { AssistantMessageEventStream } from "../utils/event-stream.ts";
@@ -48,7 +50,7 @@ import {
 	resolveGrammarConstrainedSampling,
 	resolveJsonSchemaStrictSampling,
 } from "./constrained-sampling.ts";
-import { transformMessages } from "./transform-messages.ts";
+import { transformMessages, UNSUPPORTED_USER_VIDEO_PLACEHOLDER } from "./transform-messages.ts";
 
 // =============================================================================
 // Utilities
@@ -78,6 +80,48 @@ function parseTextSignature(
 		}
 	}
 	return { id: signature };
+}
+
+const OPENAI_MAX_INLINE_AUDIO_URL_BYTES = 50 * 1024 * 1024;
+const OPENAI_PCM_MIN_SAMPLE_RATE = 8_000;
+const OPENAI_PCM_MAX_SAMPLE_RATE = 48_000;
+
+function parsePcmSampleRate(mimeType: string): { isPcm: boolean; sampleRate?: number } {
+	if (!/^audio\/pcm(?:\s*;|$)/i.test(mimeType)) return { isPcm: false };
+	const match = mimeType.match(/;\s*(?:sample_rate|rate)\s*=\s*(\d+)/i);
+	if (!match) return { isPcm: true };
+	const rate = Number.parseInt(match[1], 10);
+	return { isPcm: true, sampleRate: Number.isFinite(rate) ? rate : undefined };
+}
+
+function convertResponsesAudio(item: AudioContent): ResponseInputContent {
+	const pcm = parsePcmSampleRate(item.mimeType);
+	const audioUrl = pcm.isPcm ? `data:audio/pcm;base64,${item.data}` : `data:${item.mimeType};base64,${item.data}`;
+	if (audioUrl.length > OPENAI_MAX_INLINE_AUDIO_URL_BYTES) {
+		throw new Error(`Inline audio data URL exceeds OpenAI's 50 MiB limit (${audioUrl.length} bytes)`);
+	}
+	if (pcm.isPcm) {
+		if (
+			pcm.sampleRate === undefined ||
+			pcm.sampleRate < OPENAI_PCM_MIN_SAMPLE_RATE ||
+			pcm.sampleRate > OPENAI_PCM_MAX_SAMPLE_RATE
+		) {
+			throw new Error(
+				`OpenAI inline audio/pcm requires a sample rate between ${OPENAI_PCM_MIN_SAMPLE_RATE} and ${OPENAI_PCM_MAX_SAMPLE_RATE} Hz (got "${item.mimeType}")`,
+			);
+		}
+		// openai SDK 7.59 does not type the Responses audio_url/format shape yet.
+		return {
+			type: "input_audio",
+			audio_url: audioUrl,
+			format: { type: "audio/pcm", sample_rate: pcm.sampleRate },
+		} as unknown as ResponseInputContent;
+	}
+	// openai SDK 7.59 does not type the Responses audio_url shape yet.
+	return {
+		type: "input_audio",
+		audio_url: audioUrl,
+	} as unknown as ResponseInputContent;
 }
 
 type ToolResultOutputContent = Array<ResponseInputText | ResponseInputImage>;
@@ -115,6 +159,8 @@ export interface OpenAIResponsesStreamOptions {
 	onProviderStreamEvent?: StreamOptions["onProviderStreamEvent"];
 	serviceTier?: ResponseCreateParamsStreaming["service_tier"];
 	grammarToolInputProperties?: ReadonlyMap<string, string>;
+	/** Maps uploaded video `file_id` -> content hash so server video items can remap file IDs after expiry/restart. */
+	videoFileIdToHash?: ReadonlyMap<string, string>;
 	inferLongCacheWrite1h?: boolean;
 	resolveServiceTier?: (
 		responseServiceTier: ResponseCreateParamsStreaming["service_tier"] | undefined,
@@ -143,6 +189,13 @@ export interface ConvertResponsesMessagesOptions {
 	 * and to apply to the next reply.
 	 */
 	configurationUpdateEffort?: string;
+	/**
+	 * Uploaded Files API `file_id`s for user `VideoContent` blocks in the transcript.
+	 * Present only when the caller uploaded videos for OpenAI's server-side `video_read` tool.
+	 */
+	videoFileIds?: ReadonlyMap<VideoContent, string>;
+	/** Maps video content hash -> current request's uploaded `file_id` for remapping replayed video items. */
+	videoHashToFileId?: ReadonlyMap<string, string>;
 }
 
 export interface ConvertResponsesToolsOptions {
@@ -346,11 +399,29 @@ function renderResponsesTranscript<TApi extends Api>(
 							text: sanitizeSurrogates(item.text),
 						} satisfies ResponseInputText;
 					}
+					if (item.type === "image") {
+						return {
+							type: "input_image",
+							detail: "auto",
+							image_url: `data:${item.mimeType};base64,${item.data}`,
+						} satisfies ResponseInputImage;
+					}
+					if (item.type === "audio") {
+						return convertResponsesAudio(item);
+					}
+					const videoFileId = options?.videoFileIds?.get(item);
+					if (videoFileId) {
+						// openai SDK 7.59 does not type input_video_reference yet.
+						return {
+							type: "input_video_reference",
+							execution: "server",
+							file_id: videoFileId,
+						} as unknown as ResponseInputContent;
+					}
 					return {
-						type: "input_image",
-						detail: "auto",
-						image_url: `data:${item.mimeType};base64,${item.data}`,
-					} satisfies ResponseInputImage;
+						type: "input_text",
+						text: UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+					} satisfies ResponseInputText;
 				});
 				if (content.length === 0) continue;
 				messages.push({
@@ -366,11 +437,16 @@ function renderResponsesTranscript<TApi extends Api>(
 			const isDifferentModel = isSameProviderAndApi && assistantMsg.model !== model.id;
 			let textBlockIndex = 0;
 
+			const droppedVideoCallIds = new Set<string>();
 			for (const block of msg.content) {
 				if (block.type === "thinking") {
 					if (block.thinkingSignature) {
-						const reasoningItem = JSON.parse(block.thinkingSignature) as ResponseReasoningItem;
-						output.push(reasoningItem);
+						const replayedItem = decodeReplayItem(
+							block.thinkingSignature,
+							options?.videoHashToFileId,
+							droppedVideoCallIds,
+						);
+						if (replayedItem) output.push(replayedItem);
 					}
 				} else if (block.type === "text") {
 					const textBlock = block as TextContent;
@@ -543,6 +619,111 @@ type ResponsesOutputSlot =
 
 type ToolCallOutputSlot = Extract<ResponsesOutputSlot, { type: "toolCall" }>;
 
+/**
+ * Server-executed video_read items (`video_read_call`, `video_read_call_output`,
+ * `video_metadata_call`, `video_metadata_call_output`, etc.) must be preserved verbatim
+ * for stateless replay alongside reasoning items.
+ */
+function isServerVideoOutputItem(item: ResponseOutputItem): boolean {
+	const type = (item as { type?: unknown }).type;
+	return typeof type === "string" && type.startsWith("video_");
+}
+
+interface WrappedServerVideoItem {
+	v: 1;
+	piVideoItem: ResponseInputItem;
+	fileIdHashes: Record<string, string>;
+}
+
+function collectReferencedFileIdHashes(
+	value: unknown,
+	fileIdToHash: ReadonlyMap<string, string>,
+	result: Record<string, string>,
+): void {
+	if (Array.isArray(value)) {
+		for (const entry of value) collectReferencedFileIdHashes(entry, fileIdToHash, result);
+		return;
+	}
+	if (typeof value !== "object" || value === null) return;
+	for (const [key, entry] of Object.entries(value)) {
+		if (key === "file_id" && typeof entry === "string") {
+			const hash = fileIdToHash.get(entry);
+			if (hash) result[entry] = hash;
+		} else {
+			collectReferencedFileIdHashes(entry, fileIdToHash, result);
+		}
+	}
+}
+
+function remapFileIds(value: unknown, replacements: ReadonlyMap<string, string>): unknown {
+	if (Array.isArray(value)) {
+		return value.map((entry) => remapFileIds(entry, replacements));
+	}
+	if (typeof value !== "object" || value === null) return value;
+	const remapped: Record<string, unknown> = {};
+	for (const [key, entry] of Object.entries(value)) {
+		if (key === "file_id" && typeof entry === "string" && replacements.has(entry)) {
+			remapped[key] = replacements.get(entry);
+		} else {
+			remapped[key] = remapFileIds(entry, replacements);
+		}
+	}
+	return remapped;
+}
+
+function encodeServerVideoItem(
+	item: ResponseOutputItem,
+	videoFileIdToHash: ReadonlyMap<string, string> | undefined,
+): string {
+	if (!videoFileIdToHash || videoFileIdToHash.size === 0) return JSON.stringify(item);
+	const fileIdHashes: Record<string, string> = {};
+	collectReferencedFileIdHashes(item, videoFileIdToHash, fileIdHashes);
+	if (Object.keys(fileIdHashes).length === 0) return JSON.stringify(item);
+	const wrapped: WrappedServerVideoItem = {
+		v: 1,
+		piVideoItem: item as unknown as ResponseInputItem,
+		fileIdHashes,
+	};
+	return JSON.stringify(wrapped);
+}
+
+function decodeReplayItem(
+	signature: string,
+	videoHashToFileId: ReadonlyMap<string, string> | undefined,
+	droppedVideoCallIds: Set<string>,
+): ResponseInputItem | undefined {
+	const parsed = JSON.parse(signature) as ResponseInputItem | WrappedServerVideoItem;
+	if (
+		typeof parsed === "object" &&
+		parsed !== null &&
+		"piVideoItem" in parsed &&
+		parsed.v === 1 &&
+		typeof parsed.fileIdHashes === "object" &&
+		parsed.fileIdHashes !== null
+	) {
+		const replacements = new Map<string, string>();
+		for (const [oldFileId, hash] of Object.entries(parsed.fileIdHashes)) {
+			const currentFileId = videoHashToFileId?.get(hash);
+			// If the originating user video was compacted/removed from the transcript, its file_id may be
+			// expired or deleted; drop the call and record its call_id so its paired output is dropped too.
+			if (!currentFileId) {
+				const callId = (parsed.piVideoItem as { call_id?: unknown }).call_id;
+				if (typeof callId === "string") droppedVideoCallIds.add(callId);
+				return undefined;
+			}
+			if (currentFileId !== oldFileId) replacements.set(oldFileId, currentFileId);
+		}
+		if (replacements.size === 0) return parsed.piVideoItem;
+		return remapFileIds(parsed.piVideoItem, replacements) as ResponseInputItem;
+	}
+	const callId = (parsed as { call_id?: unknown }).call_id;
+	const itemType = (parsed as { type?: unknown }).type;
+	if (typeof itemType === "string" && itemType.startsWith("video_") && typeof callId === "string") {
+		if (droppedVideoCallIds.has(callId)) return undefined;
+	}
+	return parsed as ResponseReasoningItem;
+}
+
 export async function processResponsesStream<TApi extends Api>(
 	openaiStream: AsyncIterable<ResponseStreamEvent>,
 	output: AssistantMessage,
@@ -577,7 +758,7 @@ export async function processResponsesStream<TApi extends Api>(
 		});
 	};
 	const createSlot = (outputIndex: number, item: ResponseOutputItem): ResponsesOutputSlot | undefined => {
-		if (item.type === "reasoning") {
+		if (item.type === "reasoning" || isServerVideoOutputItem(item)) {
 			const block: ThinkingContent = { type: "thinking", thinking: "" };
 			output.content.push(block);
 			const slot = {
@@ -806,6 +987,15 @@ export async function processResponsesStream<TApi extends Api>(
 				slot.block.thinking = summaryText || contentText || slot.block.thinking;
 				slot.block.thinkingSignature = JSON.stringify(item);
 				reasoningBlocksById.set(item.id, slot.block);
+				stream.push({
+					type: "thinking_end",
+					contentIndex: slot.contentIndex,
+					content: slot.block.thinking,
+					partial: output,
+				});
+				outputSlots.delete(event.output_index);
+			} else if (isServerVideoOutputItem(item) && slot?.type === "thinking") {
+				slot.block.thinkingSignature = encodeServerVideoItem(item, options?.videoFileIdToHash);
 				stream.push({
 					type: "thinking_end",
 					contentIndex: slot.contentIndex,

@@ -27,7 +27,7 @@ Unified LLM API with provider collections, automatic auth resolution, token and 
   - [Streaming Tool Calls with Partial JSON](#streaming-tool-calls-with-partial-json)
   - [Validating Tool Arguments](#validating-tool-arguments)
   - [Complete Event Reference](#complete-event-reference)
-- [Image Input](#image-input)
+- [Image, Audio, and Video Input](#image-audio-and-video-input)
 - [Image Generation](#image-generation)
 - [Classification](#classification)
 - [Thinking/Reasoning](#thinkingreasoning)
@@ -752,41 +752,32 @@ All streaming events emitted during assistant message generation:
 
 Streaming events for different content blocks are not guaranteed to be contiguous. Providers may emit deltas for text, thinking, and tool calls in the same upstream chunk, and pi may surface corresponding events interleaved, for example `text_start`, `text_delta`, `toolcall_start`, `text_delta`, `toolcall_delta`. Consumers must use `contentIndex` to associate each delta/end event with its block and must not assume that a block's `*_start`/`*_delta`/`*_end` sequence is uninterrupted by events for other blocks.
 
-## Image Input
+## Image, Audio, and Video Input
 
-Models with vision capabilities can process images. You can check if a model supports images via the `input` property. If you pass images to a non-vision model, they are silently ignored.
+Models with multimodal capabilities can process images, audio, and video in user messages (`ImageContent`, `AudioContent`, `VideoContent`). Tool results stay text and images. Check a model's `input` array (`"text"`, `"image"`, `"audio"`, `"video"`) before sending media; unsupported modalities are replaced with short text placeholders (for example `"(audio omitted: model does not support audio)"`).
 
 ```typescript
 import { readFileSync } from 'fs';
 
-const model = models.getModel('openai', 'gpt-4o-mini')!;
+const model = models.getModel('google', 'gemini-4-neon')!;
 
-// Check if model supports images
-if (model.input.includes('image')) {
-  console.log('Model supports vision');
-}
-
-const imageBuffer = readFileSync('image.png');
-const base64Image = imageBuffer.toString('base64');
-
-const response = await models.complete(model, {
-  messages: [{
-    role: 'user',
-    content: [
-      { type: 'text', text: 'What is in this image?' },
-      { type: 'image', data: base64Image, mimeType: 'image/png' }
-    ],
-    timestamp: Date.now()
-  }]
-});
-
-// Access the response
-for (const block of response.content) {
-  if (block.type === 'text') {
-    console.log(block.text);
-  }
+if (model.input.includes('audio')) {
+  const audio = readFileSync('clip.mp3').toString('base64');
+  const response = await models.complete(model, {
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Summarize this recording.' },
+        { type: 'audio', data: audio, mimeType: 'audio/mpeg' },
+      ],
+      timestamp: Date.now(),
+    }],
+  });
+  console.log(response.content);
 }
 ```
+
+Inline audio and video are wired for `google-generative-ai`, `google-vertex`, and `google-interactions` (Gemini models), and inline audio is wired for `openai-responses` (`input_audio` data URLs, e.g. GPT-6.3 Astra). For raw PCM on `openai-responses`, include the rate in `mimeType` (for example `"audio/pcm;rate=16000"`). Video on `openai-responses` (GPT-6.3 Astra) is uploaded through the Files API with an expiration policy, referenced via `input_video_reference` with the server-side `video_read` tool, deduplicated per `sessionId`, and deleted on `cleanupSessionResources(sessionId)`.
 
 ## Image Generation
 

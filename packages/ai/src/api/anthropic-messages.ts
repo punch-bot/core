@@ -76,7 +76,12 @@ import {
 	isStrictToolLimitErrorMessage,
 	markStrictToolLimitsExceeded,
 } from "./strict-tool-limits.ts";
-import { splitErrorToolResultImages, transformMessages } from "./transform-messages.ts";
+import {
+	splitErrorToolResultImages,
+	transformMessages,
+	UNSUPPORTED_USER_AUDIO_PLACEHOLDER,
+	UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+} from "./transform-messages.ts";
 
 /**
  * Resolve cache retention preference.
@@ -1609,15 +1614,20 @@ function convertMessages(
 					});
 				}
 			} else {
-				const blocks: ContentBlockParam[] = msg.content.map((item) => {
+				const blocks: ContentBlockParam[] = msg.content.map((item): ContentBlockParam => {
 					if (item.type === "text") {
 						return {
 							type: "text",
 							text: sanitizeSurrogates(item.text),
 						};
-					} else {
+					}
+					if (item.type === "image") {
 						return convertImageBlock(item);
 					}
+					return {
+						type: "text",
+						text: item.type === "audio" ? UNSUPPORTED_USER_AUDIO_PLACEHOLDER : UNSUPPORTED_USER_VIDEO_PLACEHOLDER,
+					};
 				});
 				const filteredBlocks = blocks.filter((b) => {
 					if (b.type === "text") {

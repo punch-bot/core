@@ -3,7 +3,7 @@
 // host's input before it is submitted (`fitImage`, `fitImages`), and the results of the model's tool calls
 // (`createFitImagesExtension`). Photon is not loaded from here; pass a processor.
 
-import type { ImageContent, TextContent } from "@punch-bot/ai";
+import type { AudioContent, ImageContent, TextContent, VideoContent } from "@punch-bot/ai";
 import type { Context } from "@punch-bot/chord/context";
 import { errorMessage } from "../errors.ts";
 import { AgentDoc } from "../harness/agent.ts";
@@ -25,10 +25,12 @@ export type FittedImage =
 	| { readonly kind: "fitted"; readonly image: ImageContent; readonly notes: readonly string[] }
 	| { readonly kind: "omitted"; readonly note: string };
 
+type FitImagesContentItem = TextContent | ImageContent | AudioContent | VideoContent;
+
 /** What `fitImages` did: nothing, or the content with its images fitted and notes for the model. */
-export type FittedImages =
+export type FittedImages<TItem extends FitImagesContentItem = TextContent | ImageContent> =
 	| { readonly kind: "unchanged" }
-	| { readonly kind: "fitted"; readonly content: (TextContent | ImageContent)[]; readonly notes: readonly string[] };
+	| { readonly kind: "fitted"; readonly content: TItem[]; readonly notes: readonly string[] };
 
 /**
  * The image in `bytes`, declared as `mimeType`, prepared by `processor` to fit `limits`. Every image is decoded, as the
@@ -70,8 +72,18 @@ export async function fitImages(
 	content: readonly (TextContent | ImageContent)[],
 	limits: ImageLimits,
 	processor: ImageProcessor,
-): Promise<FittedImages> {
-	const fitted: (TextContent | ImageContent)[] = [];
+): Promise<FittedImages<TextContent | ImageContent>>;
+export async function fitImages(
+	content: readonly FitImagesContentItem[],
+	limits: ImageLimits,
+	processor: ImageProcessor,
+): Promise<FittedImages<FitImagesContentItem>>;
+export async function fitImages(
+	content: readonly FitImagesContentItem[],
+	limits: ImageLimits,
+	processor: ImageProcessor,
+): Promise<FittedImages<FitImagesContentItem>> {
+	const fitted: FitImagesContentItem[] = [];
 	const notes: string[] = [];
 	let changed = false;
 	for (const item of content) {

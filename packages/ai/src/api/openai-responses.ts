@@ -1,7 +1,8 @@
-import OpenAI from "openai";
-import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
+import OpenAI, { toFile } from "openai";
+import type { Tool as OpenAITool, ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
 import { clampThinkingLevel } from "../models.ts";
 import { isOpenCodeGoModel } from "../providers/opencode-headers.ts";
+import { registerSessionResourceCleanup } from "../session-resources.ts";
 import type {
 	Api,
 	AssistantMessage,
@@ -15,6 +16,7 @@ import type {
 	StreamOptions,
 	TranscriptContext,
 	Usage,
+	VideoContent,
 } from "../types.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
@@ -37,6 +39,254 @@ const CHATGPT_WORKSPACE_LIMIT_HINT =
 	"You've reached your ChatGPT workspace's usage limit. Ask your workspace admin to increase it at admin.openai.com → Workspace → Usage limits.";
 // Fixed reasoning.effort while configuration_update items carry the thinking level.
 const CONFIGURATION_UPDATE_REQUEST_EFFORT = "medium";
+const MAX_VIDEO_UPLOAD_SESSIONS = 10_000;
+// OpenAI Files API accepts expires_after.seconds in [3600, 2592000].
+const SESSION_VIDEO_UPLOAD_EXPIRY_SECONDS = 86_400;
+const EPHEMERAL_VIDEO_UPLOAD_EXPIRY_SECONDS = 3_600;
+// Re-upload shortly before the server-side file expires so a request never sends a dead file_id.
+const VIDEO_UPLOAD_EXPIRY_BUFFER_MS = 60_000;
+
+interface UploadedVideoEntry {
+	fileIdPromise: Promise<string>;
+	expiresAt: number;
+	deleteFile?: () => Promise<void>;
+	cleanedUp: boolean;
+	deleted: boolean;
+}
+
+const sessionVideoUploads = new Map<string, Map<string, UploadedVideoEntry>>();
+const hashingVideoSessions = new Map<string, Set<{ cleaned: boolean }>>();
+
+function deleteUploadedVideoOnce(entry: UploadedVideoEntry): void {
+	if (entry.deleted || !entry.deleteFile) return;
+	entry.deleted = true;
+	void entry.deleteFile().catch(() => {});
+}
+
+function deleteUploadedVideoEntry(entry: UploadedVideoEntry): void {
+	entry.cleanedUp = true;
+	deleteUploadedVideoOnce(entry);
+}
+
+function cleanupSessionVideoUploads(sessionId?: string): void {
+	if (sessionId) {
+		for (const token of hashingVideoSessions.get(sessionId) ?? []) token.cleaned = true;
+		const entries = sessionVideoUploads.get(sessionId);
+		sessionVideoUploads.delete(sessionId);
+		for (const entry of entries?.values() ?? []) deleteUploadedVideoEntry(entry);
+		return;
+	}
+	for (const tokens of hashingVideoSessions.values()) {
+		for (const token of tokens) token.cleaned = true;
+	}
+	for (const entries of sessionVideoUploads.values()) {
+		for (const entry of entries.values()) deleteUploadedVideoEntry(entry);
+	}
+	sessionVideoUploads.clear();
+}
+
+registerSessionResourceCleanup(cleanupSessionVideoUploads);
+
+function getOrCreateSessionVideoMap(sessionId: string): Map<string, UploadedVideoEntry> {
+	let entries = sessionVideoUploads.get(sessionId);
+	if (entries) {
+		// Re-insert so Map order stays oldest-first for the cap.
+		sessionVideoUploads.delete(sessionId);
+		sessionVideoUploads.set(sessionId, entries);
+		return entries;
+	}
+	entries = new Map<string, UploadedVideoEntry>();
+	sessionVideoUploads.set(sessionId, entries);
+	if (sessionVideoUploads.size > MAX_VIDEO_UPLOAD_SESSIONS) {
+		const oldestKey = sessionVideoUploads.keys().next().value;
+		if (oldestKey !== undefined) cleanupSessionVideoUploads(oldestKey);
+	}
+	return entries;
+}
+
+function decodeBase64(base64: string): Uint8Array {
+	const binary = atob(base64);
+	const bytes = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+	return bytes;
+}
+
+function videoFilenameForMimeType(mimeType: string): string {
+	const normalized = mimeType.split(";")[0]?.trim().toLowerCase();
+	switch (normalized) {
+		case "video/mp4":
+			return "video.mp4";
+		case "video/webm":
+			return "video.webm";
+		case "video/quicktime":
+		case "video/mov":
+			return "video.mov";
+		case "video/mpeg":
+		case "video/mpg":
+			return "video.mpeg";
+		case "video/avi":
+		case "video/x-msvideo":
+			return "video.avi";
+		case "video/x-flv":
+			return "video.flv";
+		case "video/3gpp":
+			return "video.3gp";
+		default:
+			return "video.mp4";
+	}
+}
+
+async function hashVideoContent(baseUrl: string, apiKey: string, video: VideoContent): Promise<string> {
+	const encoded = new TextEncoder().encode(`${baseUrl}\0${apiKey}\0${video.mimeType}\0${video.data}`);
+	const digest = await globalThis.crypto.subtle.digest("SHA-256", encoded);
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function collectUserVideos(context: TranscriptContext): VideoContent[] {
+	const videos: VideoContent[] = [];
+	for (const message of context.messages) {
+		if (message.role !== "user" || typeof message.content === "string") continue;
+		for (const item of message.content) {
+			if (item.type === "video") videos.push(item);
+		}
+	}
+	return videos;
+}
+
+async function uploadVideosForRequest(
+	model: Model<"openai-responses">,
+	context: TranscriptContext,
+	client: OpenAI,
+	apiKey: string,
+	cacheSessionId: string | undefined,
+	options: OpenAIResponsesOptions | undefined,
+	requestOptions: { signal?: AbortSignal; timeout?: number; maxRetries: number },
+): Promise<{
+	videoFileIds: Map<VideoContent, string>;
+	videoHashToFileId: Map<string, string>;
+	videoFileIdToHash: Map<string, string>;
+	cleanupEphemeral: () => void;
+}> {
+	const videoFileIds = new Map<VideoContent, string>();
+	const videoHashToFileId = new Map<string, string>();
+	const videoFileIdToHash = new Map<string, string>();
+	if (!model.input.includes("video")) {
+		return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral: () => {} };
+	}
+	const videos = collectUserVideos(context);
+	if (videos.length === 0) {
+		return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral: () => {} };
+	}
+
+	const hashingToken = cacheSessionId ? { cleaned: false } : undefined;
+	if (cacheSessionId && hashingToken) {
+		let tokens = hashingVideoSessions.get(cacheSessionId);
+		if (!tokens) {
+			tokens = new Set();
+			hashingVideoSessions.set(cacheSessionId, tokens);
+		}
+		tokens.add(hashingToken);
+	}
+	let hashedVideos: Array<{ video: VideoContent; cacheKey: string }>;
+	try {
+		// Hash all videos before touching sessionVideoUploads so a concurrent cleanupSessionResources()
+		// during hashing cannot detach the map before upload entries are registered.
+		hashedVideos = await Promise.all(
+			videos.map(async (video) => ({ video, cacheKey: await hashVideoContent(model.baseUrl, apiKey, video) })),
+		);
+	} finally {
+		if (cacheSessionId && hashingToken) {
+			const tokens = hashingVideoSessions.get(cacheSessionId);
+			tokens?.delete(hashingToken);
+			if (tokens && tokens.size === 0) hashingVideoSessions.delete(cacheSessionId);
+		}
+	}
+	if (options?.signal?.aborted) {
+		throw new Error("Request was aborted");
+	}
+
+	// If cleanup ran for this session (or globally) while hashing was in flight, treat uploads as
+	// ephemeral so they are cleaned up when this request finishes instead of leaking in the cache.
+	const sessionId = hashingToken?.cleaned ? undefined : cacheSessionId;
+	const cache = sessionId ? getOrCreateSessionVideoMap(sessionId) : new Map<string, UploadedVideoEntry>();
+	const expirySeconds = sessionId ? SESSION_VIDEO_UPLOAD_EXPIRY_SECONDS : EPHEMERAL_VIDEO_UPLOAD_EXPIRY_SECONDS;
+	const cleanupEphemeral = () => {
+		if (sessionId) return;
+		for (const entry of cache.values()) deleteUploadedVideoEntry(entry);
+		cache.clear();
+	};
+
+	const startUpload = (cacheKey: string, video: VideoContent): UploadedVideoEntry => {
+		const entry: UploadedVideoEntry = {
+			cleanedUp: false,
+			deleted: false,
+			expiresAt: Date.now() + expirySeconds * 1000,
+			fileIdPromise: Promise.resolve(""),
+		};
+		entry.fileIdPromise = (async () => {
+			const bytes = decodeBase64(video.data);
+			const filename = videoFilenameForMimeType(video.mimeType);
+			const uploaded = await retryProviderRequest(
+				async () =>
+					client.files.create(
+						{
+							file: await toFile(bytes, filename, { type: video.mimeType }),
+							purpose: "user_data",
+							expires_after: {
+								anchor: "created_at",
+								seconds: expirySeconds,
+							},
+						},
+						requestOptions,
+					),
+				{
+					maxRetries: options?.maxRetries,
+					maxRetryDelayMs: options?.maxRetryDelayMs,
+					signal: options?.signal,
+					onErrorResponse: (errorResponse) => options?.onResponse?.(errorResponse, model),
+				},
+			);
+			entry.expiresAt = Date.now() + expirySeconds * 1000;
+			entry.deleteFile = () => client.files.delete(uploaded.id).then(() => undefined);
+			if (entry.cleanedUp) deleteUploadedVideoOnce(entry);
+			return uploaded.id;
+		})();
+		entry.fileIdPromise.catch(() => {
+			if (cache.get(cacheKey) === entry) cache.delete(cacheKey);
+		});
+		cache.set(cacheKey, entry);
+		return entry;
+	};
+
+	const now = Date.now();
+	const pending = hashedVideos.map(({ video, cacheKey }) => {
+		const existing = cache.get(cacheKey);
+		if (existing && now < existing.expiresAt - VIDEO_UPLOAD_EXPIRY_BUFFER_MS) {
+			return { video, cacheKey, entry: existing };
+		}
+		if (existing) {
+			cache.delete(cacheKey);
+			deleteUploadedVideoEntry(existing);
+		}
+		return { video, cacheKey, entry: startUpload(cacheKey, video) };
+	});
+
+	const settled = await Promise.allSettled(
+		pending.map(async ({ video, cacheKey, entry }) => {
+			const fileId = await entry.fileIdPromise;
+			videoFileIds.set(video, fileId);
+			videoHashToFileId.set(cacheKey, fileId);
+			videoFileIdToHash.set(fileId, cacheKey);
+		}),
+	);
+	const rejected = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
+	if (rejected) {
+		cleanupEphemeral();
+		throw rejected.reason;
+	}
+
+	return { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral };
+}
 
 /**
  * OpenAI API keys start with `sk-`; a different credential sent directly to OpenAI
@@ -179,6 +429,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 			timestamp: Date.now(),
 		};
 
+		let cleanupEphemeralVideos: (() => void) | undefined;
 		try {
 			// Create OpenAI client
 			const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
@@ -197,6 +448,21 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				options?.fetch,
 				cacheSessionId,
 			);
+			const requestOptions = {
+				...(options?.signal ? { signal: options.signal } : {}),
+				...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
+				maxRetries: 0,
+			};
+			const { videoFileIds, videoHashToFileId, videoFileIdToHash, cleanupEphemeral } = await uploadVideosForRequest(
+				model,
+				normalizedContext,
+				client,
+				apiKey,
+				cacheSessionId,
+				options,
+				requestOptions,
+			);
+			cleanupEphemeralVideos = cleanupEphemeral;
 			let params = buildParams(
 				model,
 				normalizedContext,
@@ -204,16 +470,13 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				compat,
 				grammarToolInputProperties,
 				configurationUpdateEffort,
+				videoFileIds,
+				videoHashToFileId,
 			);
 			const nextParams = await options?.onPayload?.(params, model);
 			if (nextParams !== undefined) {
 				params = nextParams as ResponseCreateParamsStreaming;
 			}
-			const requestOptions = {
-				...(options?.signal ? { signal: options.signal } : {}),
-				...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
-				maxRetries: 0,
-			};
 			const { data: openaiStream, response } = await retryProviderRequest(
 				() => client.responses.create(params, requestOptions).withResponse(),
 				{
@@ -230,6 +493,7 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 				onProviderStreamEvent: options?.onProviderStreamEvent,
 				serviceTier: options?.serviceTier,
 				grammarToolInputProperties,
+				videoFileIdToHash,
 				inferLongCacheWrite1h: isOpenCodeGoModel(model) && params.prompt_cache_retention === "24h",
 				applyServiceTierPricing: (usage, serviceTier) => applyServiceTierPricing(usage, serviceTier, model),
 			});
@@ -264,6 +528,8 @@ export const stream: StreamFunction<"openai-responses", OpenAIResponsesOptions> 
 			}
 			stream.push({ type: "error", reason: output.stopReason, error: output });
 			stream.end();
+		} finally {
+			cleanupEphemeralVideos?.();
 		}
 	})();
 
@@ -342,6 +608,8 @@ function buildParams(
 	compat: Required<OpenAIResponsesCompat>,
 	grammarToolInputProperties: ReadonlyMap<string, string>,
 	configurationUpdateEffort: string | undefined,
+	videoFileIds?: ReadonlyMap<VideoContent, string>,
+	videoHashToFileId?: ReadonlyMap<string, string>,
 ) {
 	const { input, requestTools } = prepareResponsesPrompt(model, context, OPENAI_TOOL_CALL_PROVIDERS, {
 		grammarToolInputProperties,
@@ -353,6 +621,8 @@ function buildParams(
 			supportsOpenAIGrammarTools: compat.supportsOpenAIGrammarTools,
 		},
 		configurationUpdateEffort,
+		videoFileIds,
+		videoHashToFileId,
 	});
 
 	const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
@@ -381,7 +651,12 @@ function buildParams(
 		params.service_tier = options.serviceTier;
 	}
 
-	if (requestTools.length > 0) params.tools = requestTools;
+	const tools: OpenAITool[] = [...requestTools];
+	if (videoFileIds && videoFileIds.size > 0) {
+		// openai SDK 7.59 does not type the video_read server tool yet.
+		tools.push({ type: "video_read", execution: "server" } as unknown as OpenAITool);
+	}
+	if (tools.length > 0) params.tools = tools;
 
 	if (options?.toolChoice !== undefined) {
 		params.tool_choice = options.toolChoice;
@@ -405,6 +680,11 @@ function buildParams(
 			};
 		}
 		if (model.provider === "xai") params.include = ["reasoning.encrypted_content"];
+		// Stateless (`store: false`) video requests require encrypted reasoning from the first turn
+		// so follow-up turns can replay reasoning items alongside video_read items.
+		if (videoFileIds && videoFileIds.size > 0 && !params.include?.includes("reasoning.encrypted_content")) {
+			params.include = [...(params.include ?? []), "reasoning.encrypted_content"];
+		}
 	}
 
 	// Last so model and request sampling parameters override named request fields.

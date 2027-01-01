@@ -99,7 +99,7 @@ export default defineProvider({
 		modelsDevModels(ctx, "openai", {
 			api: "openai-responses",
 			baseUrl: BASE_URL,
-			// Audio models are only served on Chat Completions.
+			// Dedicated gpt-audio* models are only served on Chat Completions; multimodal audio (e.g. gpt-6.3-astra) runs on Responses.
 			protocol: "responses",
 			include: (source) => !UNSUPPORTED_MODEL_IDS.has(source.id),
 			map: correctUpstream,
@@ -127,6 +127,10 @@ export default defineProvider({
 		// entry, so warming does not look worth it. Decided from the documented lifetimes, not measured.
 		if (OPENAI_MID_CONVO_EFFORT_MODEL_IDS.has(model.id)) {
 			mergeCompat(responsesModel, { supportsMidConvoEffort: true });
+		}
+		// OpenAI takes video through the video_read tool rather than an input modality, so models.dev omits it.
+		if (model.id === "gpt-6.3-astra" && !model.input.includes("video")) {
+			model.input = [...model.input, "video"];
 		}
 		withInputLimits(model, { maxRequestBytes: 512 * 1024 * 1024, images: { maxPerRequest: 1500 } });
 	},

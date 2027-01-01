@@ -1302,13 +1302,30 @@ export function calculateCost(model: AnyModel, usage: Usage): Usage["cost"] {
 	const longWrite = Math.min(usage.cacheWrite, usage.cacheWrite1h ?? 0);
 	const shortWrite = usage.cacheWrite - longWrite;
 	const longWriteRate = rates.cacheWrite > 0 ? rates.input * 2 : 0;
+	// Audio tokens use modality-specific rates when both the model catalog and provider usage report them.
+	const audioInputRate = model.cost.audioInput;
+	const audioInputTokens = audioInputRate === undefined ? 0 : Math.min(usage.input, usage.audioInput ?? 0);
+	const audioOutputRate = model.cost.audioOutput;
+	const audioOutputTokens = audioOutputRate === undefined ? 0 : Math.min(usage.output, usage.audioOutput ?? 0);
+	const audioCacheReadRate = model.cost.audioCacheRead;
+	const audioCacheReadTokens =
+		audioCacheReadRate === undefined ? 0 : Math.min(usage.cacheRead, usage.audioCacheRead ?? 0);
 	// Image models price image tokens at `imageOutput` and the rest of output at `output`. Without the
-	// provider's split, all output counts as image tokens: the image price never undercharges.
+	// provider's split, remaining output counts as image tokens so the image price never undercharges.
 	const imageRate = model.cost.imageOutput;
-	const imageTokens = imageRate === undefined ? 0 : Math.min(usage.output, usage.imageOutput ?? usage.output);
-	usage.cost.input = (rates.input / 1000000) * usage.input;
-	usage.cost.output = (rates.output * (usage.output - imageTokens) + (imageRate ?? 0) * imageTokens) / 1000000;
-	usage.cost.cacheRead = (rates.cacheRead / 1000000) * usage.cacheRead;
+	const remainingOutputAfterAudio = usage.output - audioOutputTokens;
+	const imageTokens =
+		imageRate === undefined ? 0 : Math.min(remainingOutputAfterAudio, usage.imageOutput ?? remainingOutputAfterAudio);
+	usage.cost.input =
+		(rates.input * (usage.input - audioInputTokens) + (audioInputRate ?? 0) * audioInputTokens) / 1000000;
+	usage.cost.output =
+		(rates.output * (usage.output - imageTokens - audioOutputTokens) +
+			(imageRate ?? 0) * imageTokens +
+			(audioOutputRate ?? 0) * audioOutputTokens) /
+		1000000;
+	usage.cost.cacheRead =
+		(rates.cacheRead * (usage.cacheRead - audioCacheReadTokens) + (audioCacheReadRate ?? 0) * audioCacheReadTokens) /
+		1000000;
 	usage.cost.cacheWrite = (rates.cacheWrite * shortWrite + longWriteRate * longWrite) / 1000000;
 	usage.cost.total = usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
 	usage.cost.totalFromProvider = false;

@@ -467,6 +467,18 @@ export interface ImageContent {
 	mimeType: string; // e.g., "image/jpeg", "image/png"
 }
 
+export interface AudioContent {
+	type: "audio";
+	data: string; // base64 encoded audio data
+	mimeType: string; // e.g., "audio/mpeg", "audio/wav"
+}
+
+export interface VideoContent {
+	type: "video";
+	data: string; // base64 encoded video data
+	mimeType: string; // e.g., "video/mp4", "video/webm"
+}
+
 export interface ToolCall {
 	type: "toolCall";
 	id: string;
@@ -501,6 +513,21 @@ export interface Usage {
 	 * providers that don't report the split.
 	 */
 	imageOutput?: number;
+	/**
+	 * Audio input tokens (uncached), when the provider reports a per-modality breakdown.
+	 * Subset of `input`; left undefined when the provider does not report it.
+	 */
+	audioInput?: number;
+	/**
+	 * Audio output tokens, when the provider reports a per-modality breakdown.
+	 * Subset of `output`; left undefined when the provider does not report it.
+	 */
+	audioOutput?: number;
+	/**
+	 * Cached audio input tokens, when the provider reports a per-modality breakdown.
+	 * Subset of `cacheRead`; left undefined when the provider does not report it.
+	 */
+	audioCacheRead?: number;
 	totalTokens: number;
 	cost: {
 		/** Catalog-derived input cost. */
@@ -610,7 +637,7 @@ export interface SystemMessage {
 
 export interface UserMessage {
 	role: "user";
-	content: string | (TextContent | ImageContent)[];
+	content: string | (TextContent | ImageContent | AudioContent | VideoContent)[];
 	timestamp: number; // Unix timestamp in milliseconds
 }
 

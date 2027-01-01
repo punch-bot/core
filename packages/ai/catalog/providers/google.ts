@@ -1,4 +1,4 @@
-import { defineProvider, modelsDevModels, withInputLimits } from "../define.ts";
+import { defineProvider, modelsDevInputModalities, modelsDevModels, withInputLimits } from "../define.ts";
 import { googleThinkingLevels } from "../families/google.ts";
 import { modelsDevCost, modelsDevModelsOfType } from "../sources/models-dev.ts";
 
@@ -26,7 +26,7 @@ export default defineProvider({
 					...model,
 					reasoning: source.reasoning,
 					...(thinkingLevelMap ? { thinkingLevelMap } : {}),
-					input: source.imageInput ? ["text", "image"] : ["text"],
+					input: modelsDevInputModalities(source),
 					cost: modelsDevCost(source.cost),
 					contextWindow: source.contextWindow || 4096,
 					maxTokens: source.maxTokens || 4096,

@@ -15,7 +15,7 @@ import { openObject as object } from "./schema-builders.ts";
 
 export const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export const MODEL_THINKING_LEVELS = ["off", ...THINKING_LEVELS] as const;
-export const MODEL_INPUT_MODALITIES = ["text", "image"] as const;
+export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
 export const CACHE_RETENTIONS = ["none", "short", "long"] as const;
 export const MODEL_PROMPT_CACHE_RETENTIONS = ["short", "long"] as const;
 
@@ -70,6 +70,24 @@ export const ModelCostSchema = object({
 		num({
 			description:
 				"Image output cost in USD per million tokens, for models that generate images. Image output tokens use this rate and the rest of output (text and reasoning) uses `output`. Unset means image tokens cost `output`.",
+		}),
+	),
+	audioInput: opt(
+		num({
+			description:
+				"Audio input cost in USD per million tokens, when priced differently from text input. Unset means audio input tokens cost `input`.",
+		}),
+	),
+	audioOutput: opt(
+		num({
+			description:
+				"Audio output cost in USD per million tokens, when priced differently from text output. Unset means audio output tokens cost `output`.",
+		}),
+	),
+	audioCacheRead: opt(
+		num({
+			description:
+				"Cached audio input cost in USD per million tokens, when priced differently from text cacheRead. Unset means cached audio tokens cost `cacheRead`.",
 		}),
 	),
 	tiers: opt(

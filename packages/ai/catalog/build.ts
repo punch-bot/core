@@ -7,6 +7,7 @@ import type {
 	ImageModel,
 	KnownApi,
 	Model,
+	ModelInputModality,
 	OpenAICompletionsCompat,
 } from "../src/types.ts";
 import type { ApiCompatDefaults, ChatModel, ProviderContext, ProviderDefinition } from "./define.ts";
@@ -69,6 +70,28 @@ function applyModelsDevEffort(model: ChatModel, source: ModelsDevModel | undefin
 	if (!source?.reasoningOptions || !sendsNativeEffort(model)) return;
 	const map = getEffortThinkingLevelMap(source.reasoningOptions);
 	if (map) mergeThinking(model, map);
+}
+
+// Audio and video modalities inherited from models.dev, gated by both provider host and API adapter.
+// Only first-party endpoints with official docs confirming the exact wire format we send are enabled:
+// - Google (`google`, `google-vertex`, `google-ai-ultra`): inline audio/video payloads
+// - OpenAI (`openai` on `openai-responses`): `input_audio` with `audio_url` (video is opted in
+//   explicitly in `catalog/providers/openai.ts` for `gpt-6.3-astra` via Files API + `video_read`)
+// Third-party hosts sharing those APIs (e.g. `meta`, `opencode`, `opencode-go`,
+// `cloudflare-ai-gateway`, `xai`, `github-copilot`, `azure`, `openai-codex`) stay text/image until
+// their official docs confirm compatibility with our wire format.
+const PROVIDER_API_MODELS_DEV_MEDIA_MODALITIES: Record<string, ReadonlySet<ModelInputModality>> = {
+	"google:google-generative-ai": new Set<ModelInputModality>(["audio", "video"]),
+	"google-vertex:google-vertex": new Set<ModelInputModality>(["audio", "video"]),
+	"google-ai-ultra:google-interactions": new Set<ModelInputModality>(["audio", "video"]),
+	"openai:openai-responses": new Set<ModelInputModality>(["audio"]),
+};
+
+function restrictInputModalitiesForApi(model: ChatModel): void {
+	const allowed = PROVIDER_API_MODELS_DEV_MEDIA_MODALITIES[`${model.provider}:${model.api}`];
+	model.input = model.input.filter(
+		(modality) => modality === "text" || modality === "image" || allowed?.has(modality) === true,
+	);
 }
 
 function applyImageResizeDefaults(model: AnyModel): void {
@@ -137,6 +160,7 @@ export function buildCatalog(
 		}
 
 		for (const model of chat) {
+			restrictInputModalitiesForApi(model);
 			applyCompatDefaults(model, definition.compat);
 			applyDeepSeekCompatRules(model);
 			applyModelsDevEffort(model, ctx.modelsDevSource(model));

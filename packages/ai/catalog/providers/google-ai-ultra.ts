@@ -51,7 +51,7 @@ export default defineProvider({
 				baseUrl: "https://generativelanguage.googleapis.com/v1beta",
 				reasoning: true,
 				thinkingLevelMap,
-				input: ["text", "image"],
+				input: ["text", "image", "audio", "video"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				contextWindow: 1048576,
 				maxTokens: 65536,

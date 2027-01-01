@@ -12,6 +12,7 @@ import { calculateCost, clampThinkingLevel } from "../models.ts";
 import type {
 	AssistantMessage,
 	AssistantMessageEvent,
+	AudioContent,
 	ImageContent,
 	Model,
 	SimpleStreamOptions,
@@ -20,6 +21,7 @@ import type {
 	StreamOptions,
 	TextContent,
 	TranscriptContext,
+	VideoContent,
 } from "../types.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
@@ -311,10 +313,19 @@ function convertMessages(model: Model<"google-interactions">, context: Transcrip
 	return steps;
 }
 
-function convertContent(content: TextContent | ImageContent): Interactions.TextContent | Interactions.ImageContent {
-	return content.type === "text"
-		? { type: "text", text: sanitizeSurrogates(content.text) }
-		: { type: "image", mime_type: content.mimeType, data: content.data };
+function convertContent(
+	content: TextContent | ImageContent | AudioContent | VideoContent,
+): Interactions.TextContent | Interactions.ImageContent | Interactions.AudioContent | Interactions.VideoContent {
+	switch (content.type) {
+		case "text":
+			return { type: "text", text: sanitizeSurrogates(content.text) };
+		case "image":
+			return { type: "image", mime_type: content.mimeType, data: content.data };
+		case "audio":
+			return { type: "audio", mime_type: content.mimeType, data: content.data };
+		case "video":
+			return { type: "video", mime_type: content.mimeType, data: content.data };
+	}
 }
 
 /** Builds the assistant message from step events and emits pi stream events. */
@@ -422,12 +433,27 @@ class StepConverter {
 	private setUsage(usage: Interactions.Usage): void {
 		const cached = usage.total_cached_tokens ?? 0;
 		const thought = usage.total_thought_tokens ?? 0;
+		const input = Math.max(0, (usage.total_input_tokens ?? 0) - cached);
+		const output = (usage.total_output_tokens ?? 0) + thought;
+		const sumAudio = (items: Interactions.Usage["input_tokens_by_modality"]): number => {
+			let total = 0;
+			for (const entry of items ?? []) {
+				if (entry.modality?.toLowerCase() === "audio" && entry.tokens) total += entry.tokens;
+			}
+			return total;
+		};
+		const audioCacheRead = Math.min(cached, sumAudio(usage.cached_tokens_by_modality));
+		const audioInput = Math.min(input, Math.max(0, sumAudio(usage.input_tokens_by_modality) - audioCacheRead));
+		const audioOutput = Math.min(output, sumAudio(usage.output_tokens_by_modality));
 		this.output.usage = {
-			input: (usage.total_input_tokens ?? 0) - cached,
-			output: (usage.total_output_tokens ?? 0) + thought,
+			input,
+			output,
 			cacheRead: cached,
 			cacheWrite: 0,
 			reasoning: thought,
+			...(audioInput > 0 ? { audioInput } : {}),
+			...(audioOutput > 0 ? { audioOutput } : {}),
+			...(audioCacheRead > 0 ? { audioCacheRead } : {}),
 			totalTokens: usage.total_tokens ?? 0,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		};
