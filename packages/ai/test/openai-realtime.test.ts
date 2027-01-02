@@ -635,6 +635,131 @@ describe("openai-realtime over fake WebSocket server", () => {
 		expect(events.at(-1)).toEqual({ type: "closed", reason: "error", message: "server crashed" });
 	});
 
+	it("drops cancelled tool calls, serializes overlapping response.create requests, and preserves audio across delayed commit acks", async () => {
+		let createCount = 0;
+		let appendCount = 0;
+		let commitCount = 0;
+		let activeResponseId: string | null = null;
+		let overlappedCreate = false;
+
+		server = await startFakeRealtimeServer((client) => {
+			client.sendJson({ type: "session.created", session: { id: "sess_edge" } });
+			client.onMessage((msg) => {
+				if (msg.type === "session.update") {
+					client.sendJson({ type: "session.updated", session: msg.session });
+					return;
+				}
+				if (msg.type === "input_audio_buffer.append") {
+					appendCount++;
+					if (appendCount === 2) {
+						// Audio B arrived after commit 1; now deliver commit 1's delayed ack followed by a marker.
+						client.sendJson({ type: "input_audio_buffer.committed", item_id: "aud_1" });
+						client.sendJson({ type: "response.output_audio_transcript.delta", delta: "ack-sent" });
+					}
+					return;
+				}
+				if (msg.type === "input_audio_buffer.commit") {
+					commitCount++;
+					if (commitCount === 2 && activeResponseId !== null) {
+						client.sendJson({ type: "input_audio_buffer.committed", item_id: "aud_2" });
+						const finishing = activeResponseId;
+						activeResponseId = null;
+						client.sendJson({ type: "response.done", response: { id: finishing, status: "completed" } });
+					}
+					return;
+				}
+				if (msg.type === "response.create") {
+					if (activeResponseId !== null) overlappedCreate = true;
+					createCount++;
+					const id = `resp_${createCount}`;
+					activeResponseId = id;
+					if (createCount === 1) {
+						// Response 1 emits a function call that gets cancelled before completion.
+						client.sendJson({ type: "response.created", response: { id, status: "in_progress" } });
+						client.sendJson({
+							type: "response.output_item.added",
+							item: { type: "function_call", id: "fc_cancel", call_id: "call_cancel", name: "danger" },
+						});
+						client.sendJson({
+							type: "response.function_call_arguments.done",
+							item_id: "fc_cancel",
+							call_id: "call_cancel",
+							name: "danger",
+							arguments: '{"confirm":true}',
+						});
+						client.sendJson({
+							type: "response.output_item.done",
+							item: {
+								type: "function_call",
+								id: "fc_cancel",
+								call_id: "call_cancel",
+								name: "danger",
+								arguments: '{"confirm":true}',
+								status: "incomplete",
+							},
+						});
+						activeResponseId = null;
+						client.sendJson({ type: "response.done", response: { id, status: "cancelled" } });
+					} else if (createCount === 2) {
+						// Response 2 stays active while client commits audio A, appends audio B, and commits audio B.
+						client.sendJson({ type: "response.created", response: { id, status: "in_progress" } });
+						client.sendJson({ type: "response.output_audio_transcript.delta", delta: "reply-2" });
+					} else {
+						client.sendJson({ type: "response.created", response: { id, status: "in_progress" } });
+						client.sendJson({ type: "response.output_audio_transcript.delta", delta: "reply-3" });
+						activeResponseId = null;
+						client.sendJson({ type: "response.done", response: { id, status: "completed" } });
+					}
+				}
+			});
+		});
+
+		const models = createModels();
+		models.setProvider(openaiProvider());
+		const model: RealtimeModel<"openai-realtime"> = {
+			...getBuiltinRealtimeModel("openai", "gpt-realtime-2.1-mini"),
+			baseUrl: `${server.origin}/v1`,
+		};
+
+		const session = await models.connectRealtime(model, {}, { apiKey: "sk-test" });
+		const events: RealtimeEvent[] = [];
+		let turnsCompleted = 0;
+
+		for await (const event of session) {
+			events.push(event);
+			if (event.type === "ready") {
+				// Overlapping sendText calls before response.created arrives must serialize response.create.
+				session.sendText("turn 1");
+				session.sendText("turn 2");
+			} else if (event.type === "output_transcript" && event.delta === "reply-2") {
+				// Commit audio A while response 2 is active, then append audio B before A's ack arrives.
+				session.sendAudio(new Uint8Array([1, 2]));
+				session.endAudio?.();
+				session.sendAudio(new Uint8Array([3, 4]));
+			} else if (event.type === "output_transcript" && event.delta === "ack-sent") {
+				// Commit 1's delayed ack has already been processed; audio B must still be committed.
+				session.endAudio?.();
+			} else if (event.type === "turn_end") {
+				turnsCompleted++;
+				if (turnsCompleted === 3) {
+					session.close();
+				}
+			}
+		}
+
+		expect(overlappedCreate).toBe(false);
+		expect(createCount).toBe(3);
+		expect(commitCount).toBe(2);
+		expect(events.filter((e) => e.type === "tool_call")).toHaveLength(0);
+		expect(events.filter((e) => e.type === "interrupted")).toHaveLength(1);
+		expect(
+			events
+				.filter((e): e is Extract<RealtimeEvent, { type: "output_transcript" }> => e.type === "output_transcript")
+				.map((e) => e.delta),
+		).toEqual(["reply-2", "ack-sent", "reply-3"]);
+		expect(events.at(-1)).toEqual({ type: "closed", reason: "closed" });
+	});
+
 	it("costs OpenAI realtime usage directly with extractOpenAIRealtimeUsage", () => {
 		const model = getBuiltinRealtimeModel("openai", "gpt-realtime-2.1");
 		const usage = extractOpenAIRealtimeUsage(model, {

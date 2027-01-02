@@ -389,7 +389,13 @@ function createWebSocket(url: string, headers: Record<string, string>, env?: Pro
 	if (typeof Ctor !== "function") {
 		throw new Error("WebSocket transport is not available in this runtime");
 	}
+	const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
 	const isBun = typeof process !== "undefined" && Boolean(process.versions?.bun);
+	if (!isNode && !isBun && Object.keys(headers).length > 0) {
+		throw new Error(
+			"OpenAI Realtime WebSocket authentication headers require a Node.js or Bun runtime; browsers cannot send custom WebSocket handshake headers",
+		);
+	}
 	if (isBun) {
 		const proxyUrl = resolveHttpProxyUrlForTarget(url.replace(/^wss:/u, "https:").replace(/^ws:/u, "http:"), env);
 		return new Ctor(url, { headers, ...(proxyUrl ? { proxy: proxyUrl.toString() } : {}) });
@@ -468,12 +474,18 @@ export async function connectRealtime(
 	let removeAbortListener: (() => void) | undefined;
 	let removeSocketListeners: (() => void) | undefined;
 
-	let hasActiveResponse = false;
+	let responseState: "idle" | "creating" | "active" = "idle";
+	let inFlightCreateKind: "turn" | "tool" | null = null;
+	let queuedResponseCreate: "turn" | "tool" | null = null;
 	let interruptedCurrentResponse = false;
 	let hasUncommittedAudio = false;
-	let pendingToolResponseCreate = false;
+	let pendingClientCommits = 0;
 	let toolCallCounter = 0;
 
+	const responseToolCalls = new Map<
+		string,
+		{ id: string; itemId?: string; name: string; rawArgs: string; incomplete: boolean }
+	>();
 	const pendingToolCalls = new Set<string>();
 	const functionItemNames = new Map<string, string>();
 	// Tracks input transcription items that already emitted incremental deltas or snapshots.
@@ -506,13 +518,33 @@ export async function connectRealtime(
 		}
 	};
 
+	const sendResponseCreate = (kind: "turn" | "tool"): void => {
+		responseState = "creating";
+		inFlightCreateKind = kind;
+		sendJson({ type: "response.create" });
+	};
+
+	const requestResponseCreate = (kind: "turn" | "tool"): void => {
+		if (closed) return;
+		if (responseState === "idle") {
+			queuedResponseCreate = null;
+			sendResponseCreate(kind);
+			return;
+		}
+		if (kind === "turn" || queuedResponseCreate === null) {
+			queuedResponseCreate = kind;
+		}
+	};
+
 	const handleServerEvent = (msg: Record<string, unknown>): void => {
 		if (closed) return;
 		const type = typeof msg.type === "string" ? msg.type : "";
 		switch (type) {
 			case "response.created":
-				hasActiveResponse = true;
+				responseState = "active";
+				inFlightCreateKind = null;
 				interruptedCurrentResponse = false;
+				responseToolCalls.clear();
 				return;
 
 			case "response.output_audio.delta":
@@ -603,14 +635,27 @@ export async function connectRealtime(
 			}
 
 			case "input_audio_buffer.speech_started": {
-				if (hasActiveResponse && !interruptedCurrentResponse) {
+				if (queuedResponseCreate === "tool") {
+					queuedResponseCreate = null;
+				}
+				if (responseState === "active" && !interruptedCurrentResponse) {
 					interruptedCurrentResponse = true;
 					events.push({ type: "interrupted" });
 				}
 				return;
 			}
 
-			case "input_audio_buffer.committed":
+			case "input_audio_buffer.committed": {
+				// Client-initiated commits already cleared hasUncommittedAudio when sent; do not
+				// discard newer audio appended before this acknowledgement arrived.
+				if (pendingClientCommits > 0) {
+					pendingClientCommits--;
+				} else {
+					hasUncommittedAudio = false;
+				}
+				return;
+			}
+
 			case "input_audio_buffer.cleared": {
 				hasUncommittedAudio = false;
 				return;
@@ -630,48 +675,127 @@ export async function connectRealtime(
 			}
 
 			case "response.function_call_arguments.done": {
+				// Buffer until response.done confirms completion; OpenAI also fires this event for
+				// interrupted, incomplete, and cancelled responses.
 				const itemId = typeof msg.item_id === "string" ? msg.item_id : undefined;
 				const callId =
 					(typeof msg.call_id === "string" && msg.call_id.length > 0 ? msg.call_id : undefined) ??
 					itemId ??
 					`call_${++toolCallCounter}`;
+				const existing = responseToolCalls.get(callId);
 				const name =
 					(typeof msg.name === "string" && msg.name.length > 0 ? msg.name : undefined) ??
+					existing?.name ??
 					functionItemNames.get(callId) ??
 					(itemId ? functionItemNames.get(itemId) : undefined) ??
 					"";
 				const rawArgs = typeof msg.arguments === "string" ? msg.arguments : "";
-				const { arguments: parsedArgs, argumentsError } = parseToolArguments(rawArgs);
-				pendingToolCalls.add(callId);
-				const toolCall: ToolCall = {
-					type: "toolCall",
+				responseToolCalls.set(callId, {
 					id: callId,
+					itemId: itemId ?? existing?.itemId,
 					name,
-					arguments: parsedArgs,
-					...(argumentsError ? { argumentsError } : {}),
-				};
-				events.push({ type: "tool_call", toolCall });
+					rawArgs,
+					incomplete: existing?.incomplete ?? false,
+				});
+				return;
+			}
+
+			case "response.output_item.done": {
+				if (isRecord(msg.item) && msg.item.type === "function_call") {
+					const itemId = typeof msg.item.id === "string" ? msg.item.id : undefined;
+					const callId =
+						(typeof msg.item.call_id === "string" && msg.item.call_id.length > 0
+							? msg.item.call_id
+							: undefined) ?? itemId;
+					if (!callId) return;
+					const itemStatus = typeof msg.item.status === "string" ? msg.item.status : undefined;
+					const incomplete = itemStatus !== undefined && itemStatus !== "completed";
+					const existing = responseToolCalls.get(callId);
+					const name =
+						(typeof msg.item.name === "string" && msg.item.name.length > 0 ? msg.item.name : undefined) ??
+						existing?.name ??
+						functionItemNames.get(callId) ??
+						(itemId ? functionItemNames.get(itemId) : undefined) ??
+						"";
+					const rawArgs = typeof msg.item.arguments === "string" ? msg.item.arguments : (existing?.rawArgs ?? "");
+					responseToolCalls.set(callId, {
+						id: callId,
+						itemId: itemId ?? existing?.itemId,
+						name,
+						rawArgs,
+						incomplete,
+					});
+				}
 				return;
 			}
 
 			case "response.done": {
-				hasActiveResponse = false;
+				responseState = "idle";
+				inFlightCreateKind = null;
 				const response = isRecord(msg.response) ? msg.response : undefined;
 				const status = typeof response?.status === "string" ? response.status : undefined;
-				if (status === "cancelled" && !interruptedCurrentResponse) {
-					events.push({ type: "interrupted" });
-				}
-				if (status === "failed") {
+				const isCompleted = status === undefined || status === "completed";
+
+				if (status === "cancelled") {
+					if (!interruptedCurrentResponse) {
+						events.push({ type: "interrupted" });
+					}
+					if (queuedResponseCreate === "tool") {
+						queuedResponseCreate = null;
+					}
+				} else if (status === "failed") {
 					const statusDetails = isRecord(response?.status_details) ? response.status_details : undefined;
 					const { message } = formatServerError(statusDetails?.error ?? { message: "Realtime response failed" });
 					events.push({ type: "error", error: new Error(message) });
+					if (queuedResponseCreate === "tool") {
+						queuedResponseCreate = null;
+					}
+				} else if (status === "incomplete" && queuedResponseCreate === "tool") {
+					queuedResponseCreate = null;
 				}
 				interruptedCurrentResponse = false;
+
+				const candidateCalls = [...responseToolCalls.values()];
+				responseToolCalls.clear();
+				if (isCompleted && candidateCalls.length > 0) {
+					const incompleteCallIds = new Set<string>();
+					if (Array.isArray(response?.output)) {
+						for (const item of response.output) {
+							if (!isRecord(item) || item.type !== "function_call") continue;
+							const itemStatus = typeof item.status === "string" ? item.status : undefined;
+							if (itemStatus !== undefined && itemStatus !== "completed") {
+								if (typeof item.call_id === "string") incompleteCallIds.add(item.call_id);
+								if (typeof item.id === "string") incompleteCallIds.add(item.id);
+							}
+						}
+					}
+					for (const call of candidateCalls) {
+						if (
+							call.incomplete ||
+							incompleteCallIds.has(call.id) ||
+							(call.itemId && incompleteCallIds.has(call.itemId))
+						) {
+							continue;
+						}
+						const { arguments: parsedArgs, argumentsError } = parseToolArguments(call.rawArgs);
+						pendingToolCalls.add(call.id);
+						const toolCall: ToolCall = {
+							type: "toolCall",
+							id: call.id,
+							name: call.name,
+							arguments: parsedArgs,
+							...(argumentsError ? { argumentsError } : {}),
+						};
+						events.push({ type: "tool_call", toolCall });
+					}
+				}
+
 				const rawUsage = isRecord(response?.usage) ? (response.usage as OpenAIRealtimeUsagePayload) : undefined;
 				events.push({ type: "turn_end", usage: extractOpenAIRealtimeUsage(model, rawUsage) });
-				if (pendingToolResponseCreate && pendingToolCalls.size === 0) {
-					pendingToolResponseCreate = false;
-					sendJson({ type: "response.create" });
+				if (queuedResponseCreate !== null && pendingToolCalls.size === 0) {
+					const nextKind = queuedResponseCreate;
+					queuedResponseCreate = null;
+					sendResponseCreate(nextKind);
 				}
 				return;
 			}
@@ -679,6 +803,23 @@ export async function connectRealtime(
 			case "error": {
 				const { message, code } = formatServerError(msg.error);
 				if (code === "response_cancel_not_active") return;
+				if (code === "input_audio_buffer_commit_empty" && pendingClientCommits > 0) {
+					pendingClientCommits--;
+				}
+				if (responseState === "creating") {
+					if (code === "conversation_already_has_active_response") {
+						responseState = "active";
+						if (queuedResponseCreate === null && inFlightCreateKind !== null) {
+							queuedResponseCreate = inFlightCreateKind;
+						}
+						inFlightCreateKind = null;
+						return;
+					}
+					if (code !== "input_audio_buffer_commit_empty") {
+						responseState = "idle";
+						inFlightCreateKind = null;
+					}
+				}
 				events.push({ type: "error", error: new Error(message) });
 				return;
 			}
@@ -883,10 +1024,9 @@ export async function connectRealtime(
 		endAudio(): void {
 			if (closed || !hasUncommittedAudio) return;
 			hasUncommittedAudio = false;
+			pendingClientCommits++;
 			sendJson({ type: "input_audio_buffer.commit" });
-			if (!hasActiveResponse) {
-				sendJson({ type: "response.create" });
-			}
+			requestResponseCreate("turn");
 		},
 		sendText(text: string): void {
 			if (closed) return;
@@ -898,7 +1038,7 @@ export async function connectRealtime(
 					content: [{ type: "input_text", text: sanitizeSurrogates(text) }],
 				},
 			});
-			sendJson({ type: "response.create" });
+			requestResponseCreate("turn");
 		},
 		sendToolResult(id: string, content: string | (TextContent | ImageContent)[], isError = false): void {
 			if (closed) return;
@@ -916,16 +1056,12 @@ export async function connectRealtime(
 				},
 			});
 			if (pendingToolCalls.size === 0) {
-				if (hasActiveResponse) {
-					pendingToolResponseCreate = true;
-				} else {
-					pendingToolResponseCreate = false;
-					sendJson({ type: "response.create" });
-				}
+				requestResponseCreate("tool");
 			}
 		},
 		interrupt(): void {
 			if (closed) return;
+			queuedResponseCreate = null;
 			sendJson({ type: "response.cancel" });
 		},
 		close(): void {
