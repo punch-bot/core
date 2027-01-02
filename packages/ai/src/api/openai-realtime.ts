@@ -524,6 +524,14 @@ export async function connectRealtime(
 		sendJson({ type: "response.create" });
 	};
 
+	const flushQueuedResponseCreate = (): void => {
+		if (queuedResponseCreate !== null && pendingToolCalls.size === 0) {
+			const nextKind = queuedResponseCreate;
+			queuedResponseCreate = null;
+			sendResponseCreate(nextKind);
+		}
+	};
+
 	const requestResponseCreate = (kind: "turn" | "tool"): void => {
 		if (closed) return;
 		if (responseState === "idle") {
@@ -541,8 +549,9 @@ export async function connectRealtime(
 		const type = typeof msg.type === "string" ? msg.type : "";
 		switch (type) {
 			case "response.created":
+				// Keep inFlightCreateKind until response.done so a racing server-VAD response.created
+				// followed by conversation_already_has_active_response can still re-queue the client turn.
 				responseState = "active";
-				inFlightCreateKind = null;
 				interruptedCurrentResponse = false;
 				responseToolCalls.clear();
 				return;
@@ -637,6 +646,9 @@ export async function connectRealtime(
 			case "input_audio_buffer.speech_started": {
 				if (queuedResponseCreate === "tool") {
 					queuedResponseCreate = null;
+				}
+				if (inFlightCreateKind === "tool") {
+					inFlightCreateKind = null;
 				}
 				if (responseState === "active" && !interruptedCurrentResponse) {
 					interruptedCurrentResponse = true;
@@ -792,11 +804,7 @@ export async function connectRealtime(
 
 				const rawUsage = isRecord(response?.usage) ? (response.usage as OpenAIRealtimeUsagePayload) : undefined;
 				events.push({ type: "turn_end", usage: extractOpenAIRealtimeUsage(model, rawUsage) });
-				if (queuedResponseCreate !== null && pendingToolCalls.size === 0) {
-					const nextKind = queuedResponseCreate;
-					queuedResponseCreate = null;
-					sendResponseCreate(nextKind);
-				}
+				flushQueuedResponseCreate();
 				return;
 			}
 
@@ -806,21 +814,20 @@ export async function connectRealtime(
 				if (code === "input_audio_buffer_commit_empty" && pendingClientCommits > 0) {
 					pendingClientCommits--;
 				}
-				if (responseState === "creating") {
-					if (code === "conversation_already_has_active_response") {
-						responseState = "active";
-						if (queuedResponseCreate === null && inFlightCreateKind !== null) {
-							queuedResponseCreate = inFlightCreateKind;
-						}
-						inFlightCreateKind = null;
-						return;
+				if (code === "conversation_already_has_active_response" && inFlightCreateKind !== null) {
+					responseState = "active";
+					if (inFlightCreateKind === "turn" || queuedResponseCreate === null) {
+						queuedResponseCreate = inFlightCreateKind;
 					}
-					if (code !== "input_audio_buffer_commit_empty") {
-						responseState = "idle";
-						inFlightCreateKind = null;
-					}
+					inFlightCreateKind = null;
+					return;
 				}
 				events.push({ type: "error", error: new Error(message) });
+				if (responseState === "creating" && code !== "input_audio_buffer_commit_empty") {
+					responseState = "idle";
+					inFlightCreateKind = null;
+					flushQueuedResponseCreate();
+				}
 				return;
 			}
 
@@ -1062,6 +1069,7 @@ export async function connectRealtime(
 		interrupt(): void {
 			if (closed) return;
 			queuedResponseCreate = null;
+			inFlightCreateKind = null;
 			sendJson({ type: "response.cancel" });
 		},
 		close(): void {
