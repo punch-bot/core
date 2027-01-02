@@ -5,6 +5,7 @@ import {
 	mergeCompat,
 	mergeThinking,
 	modelsDevModels,
+	modelsDevRealtime,
 	withInputLimits,
 } from "../define.ts";
 import {
@@ -19,6 +20,20 @@ import {
 } from "../families/openai.ts";
 
 const BASE_URL = "https://api.openai.com/v1";
+
+// Built-in GA Realtime voices documented in OpenAI's Realtime API reference (RealtimeAudioConfigOutput).
+const OPENAI_REALTIME_VOICES = [
+	"alloy",
+	"ash",
+	"ballad",
+	"coral",
+	"echo",
+	"sage",
+	"shimmer",
+	"verse",
+	"marin",
+	"cedar",
+] as const;
 
 // models.dev lists this alias, but it is not accepted by OpenAI APIs.
 const UNSUPPORTED_MODEL_IDS = new Set(["gpt-5.6"]);
@@ -102,6 +117,15 @@ export default defineProvider({
 			map: correctUpstream,
 		}),
 	classifiers: () => CLASSIFIER_MODELS,
+	realtime: (ctx) =>
+		modelsDevRealtime(ctx, "openai", {
+			api: "openai-realtime",
+			protocol: "realtime",
+			baseUrl: BASE_URL,
+			inputSampleRate: 24000,
+			outputSampleRate: 24000,
+			voices: OPENAI_REALTIME_VOICES,
+		}),
 	finalize: (model) => {
 		if (model.api !== "openai-responses") return;
 		const responsesModel = model as Model<"openai-responses">;

@@ -92,9 +92,40 @@ export type KnownClassifierApi =
 
 export type ClassifierApi = KnownClassifierApi | (string & {});
 
-export type KnownRealtimeApi = "google-live";
+export type KnownRealtimeApi = "google-live" | "openai-realtime";
 
 export type RealtimeApi = KnownRealtimeApi | (string & {});
+
+/** Compatibility settings for OpenAI Realtime-compatible WebSocket endpoints. */
+export interface OpenAIRealtimeCompat {
+	/**
+	 * Shape of `session.update` payload:
+	 * - `"openai-ga"` (default): OpenAI GA nested format (`type: "realtime"`, `output_modalities: ["audio"]`,
+	 *   `audio.input.{format,transcription,turn_detection}`, `audio.output.{format,voice}`).
+	 * - `"flat"`: xAI Grok Voice format with top-level `voice` and `turn_detection` alongside `audio.{input,output}.format`.
+	 */
+	sessionFormat?: "openai-ga" | "flat";
+	/** Turn detection mode sent in `session.update`. Defaults to `"server_vad"`. ElevenLabs requires `"semantic_vad"`. */
+	turnDetection?: "server_vad" | "semantic_vad";
+	/**
+	 * HTTP header used to authenticate the WebSocket handshake:
+	 * - `"bearer"` (default): `Authorization: Bearer <apiKey>`.
+	 * - `"xi-api-key"`: `xi-api-key: <apiKey>` (ElevenLabs Realtime).
+	 */
+	authHeader?: "bearer" | "xi-api-key";
+	/**
+	 * How the target model ID is communicated:
+	 * - `"query"` (default): `?model=<id>` query parameter on the WebSocket URL.
+	 * - `"session"`: `session.model` field inside the initial `session.update` event (ElevenLabs Realtime).
+	 */
+	modelSelection?: "query" | "session";
+	/**
+	 * Transcription model for `audio.input.transcription` when `options.inputAudioTranscription !== false`.
+	 * Defaults to `"gpt-transcribe"` for `"openai-ga"`. Set to `null` when input transcription is native
+	 * and the endpoint does not accept an `audio.input.transcription` model field (xAI, ElevenLabs).
+	 */
+	inputTranscriptionModel?: string | null;
+}
 
 export type KnownProvider =
 	| "amazon-bedrock"
@@ -110,6 +141,7 @@ export type KnownProvider =
 	| "typesafe"
 	| "nvidia"
 	| "deepseek"
+	| "elevenlabs"
 	| "github-copilot"
 	| "xai"
 	| "groq"
@@ -1064,6 +1096,8 @@ export interface RealtimeModel<TApi extends RealtimeApi> extends BaseModel<TApi>
 	outputSampleRate: number;
 	/** Supported prebuilt voice names for speech output. */
 	voices: string[];
+	/** Compatibility overrides for OpenAI Realtime-compatible APIs. If not set, auto-detected from provider and baseUrl. */
+	compat?: TApi extends "openai-realtime" ? OpenAIRealtimeCompat : never;
 }
 
 /** Model shape for each model type. */

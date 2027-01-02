@@ -1,10 +1,11 @@
 import { openAIDecisionsApi } from "../api/openai-decisions.lazy.ts";
+import { openAIRealtimeApi } from "../api/openai-realtime.lazy.ts";
 import { openAIResponsesApi } from "../api/openai-responses.lazy.ts";
 import { envApiKeyAuth, lazyOAuth } from "../auth/helpers.ts";
 import { loadOpenAIChatGPTOAuth } from "../auth/oauth/load.ts";
 import { createProvider, isModelType, type Provider } from "../models.ts";
-import type { ClassifierModel } from "../types.ts";
-import { OPENAI_CLASSIFIER_MODELS, OPENAI_MODELS } from "./openai.models.ts";
+import type { ClassifierModel, RealtimeModel } from "../types.ts";
+import { OPENAI_CLASSIFIER_MODELS, OPENAI_MODELS, OPENAI_REALTIME_MODELS } from "./openai.models.ts";
 
 export function openaiProvider(): Provider<"openai-responses"> {
 	return createProvider<"openai-responses">({
@@ -23,13 +24,17 @@ export function openaiProvider(): Provider<"openai-responses"> {
 		models: [
 			...Object.values(OPENAI_MODELS),
 			...Object.values<ClassifierModel<"openai-decisions">>(OPENAI_CLASSIFIER_MODELS),
+			...Object.values<RealtimeModel<"openai-realtime">>(OPENAI_REALTIME_MODELS),
 		],
-		// Sign in with ChatGPT tokens only reach the Responses API; the Decisions API rejects them.
+		// Sign in with ChatGPT tokens only reach the Responses API; Decisions and Realtime reject them.
 		filterAllModels: (models, credential) =>
-			credential?.type === "oauth" ? models.filter((model) => !isModelType(model, "classifier")) : models,
+			credential?.type === "oauth" ? models.filter((model) => isModelType(model, "chat")) : models,
 		api: openAIResponsesApi(),
 		classifiers: {
 			"openai-decisions": openAIDecisionsApi(),
+		},
+		realtime: {
+			"openai-realtime": openAIRealtimeApi(),
 		},
 	});
 }

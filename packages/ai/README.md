@@ -62,13 +62,14 @@ Unified LLM API with provider collections, automatic auth resolution, token and 
 
 ## Supported Providers
 
-- **OpenAI** (including the Decisions classifier API)
+- **OpenAI** (including the Decisions classifier API and Realtime voice API)
 - **Ant Ling**
 - **Azure OpenAI (Responses)**
 - **OpenAI Codex** (ChatGPT Plus/Pro subscription, requires OAuth, see below)
 - **Radius** (API key or OAuth, with a dynamically refreshed gateway catalog)
 - **TypeSafe** (System One classifier API)
 - **DeepSeek**
+- **ElevenLabs** (OpenAI-compatible Realtime voice API)
 - **NVIDIA NIM**
 - **Anthropic**
 - **Google**
@@ -500,6 +501,7 @@ Built-in providers resolve these env vars (Node.js; in browsers pass `apiKey` ex
 | Radius | `RADIUS_API_KEY` |
 | TypeSafe | `TYPESAFE_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
+| ElevenLabs | `ELEVENLABS_API_KEY` |
 | NVIDIA NIM | `NVIDIA_API_KEY` |
 | Google | `GEMINI_API_KEY` |
 | Vertex AI | `GOOGLE_CLOUD_API_KEY` or `GOOGLE_CLOUD_PROJECT` (or `GCLOUD_PROJECT`) + `GOOGLE_CLOUD_LOCATION` + ADC |
@@ -1149,6 +1151,14 @@ The `google` provider exposes `BidiGenerateContent` realtime models from models.
 - `turn_end` computes per-modality `Usage` cost from `promptTokensDetails`, `cacheTokensDetails`, and `responseTokensDetails` against `model.cost.audioInput`, `model.cost.audioOutput`, and `model.cost.audioCacheRead`.
 - Google Live handles barge-in through automatic voice activity detection (`START_OF_ACTIVITY_INTERRUPTS`) and does not expose `session.interrupt`.
 - For models that reject `role: "model"` in `clientContent` (`gemini-live-1`, `gemini-4-live`) or require `historyConfig.initialHistoryInClientContent` not serialized by the pinned SDK (`gemini-3.8-live*`, `gemini-3.1-flash-live-preview`), multi-turn initial `context.messages` are folded into `systemInstruction` as text (non-text attachments are summarized as `[type: mimeType]`).
+
+### OpenAI Realtime (`openai-realtime`)
+
+The `openai-realtime` API speaks the OpenAI GA Realtime WebSocket protocol (`wss://<host>/.../realtime`) and also supports OpenAI-compatible dialects through `model.compat` (`OpenAIRealtimeCompat`), with automatic defaults for OpenAI, xAI Grok Voice, and ElevenLabs Realtime. Because all three providers authenticate the WebSocket handshake through custom HTTP headers (`Authorization` or `xi-api-key`), `openai-realtime` requires a Node.js or Bun runtime; browsers cannot send custom WebSocket handshake headers (browser apps require ephemeral client secrets / subprotocol auth, which is not implemented here).
+
+- **OpenAI** (`openai` provider): exposes `gpt-realtime-2.1`, `gpt-realtime-2.1-mini`, `gpt-realtime-1.5`, and legacy `gpt-realtime*` models from models.dev v2 (`wss://api.openai.com/v1/realtime?model=<id>`, `Authorization: Bearer`, 24 kHz PCM16 mono in/out, built-in voices `alloy`, `ash`, `ballad`, `coral`, `echo`, `sage`, `shimmer`, `verse`, `marin`, `cedar`). Uses `server_vad`, `gpt-transcribe` input transcription, function calling, explicit `session.interrupt()` (`response.cancel`), and per-modality text/audio/cache usage costing on `turn_end`. Requires `OPENAI_API_KEY` (hidden under Sign in with ChatGPT OAuth).
+- **xAI Grok Voice** (`xai` provider): exposes `grok-voice-3.0` and `grok-voice-latest` (`wss://api.x.ai/v1/realtime?model=<id>`, `Authorization: Bearer`, 24 kHz PCM16 mono in/out, voices `ara`, `eve`, `leo`, `rex`, `sal`). Uses `compat.sessionFormat: "flat"` (top-level `voice` and `turn_detection` alongside `audio.{input,output}.format`) and converts cumulative `conversation.item.input_audio_transcription.updated` snapshots into incremental `input_transcript` deltas.
+- **ElevenLabs Realtime** (`elevenlabs` provider): exposes `eleven_realtime_v1_mini` and `eleven_realtime_v1_max` (`wss://api.elevenlabs.io/v1/convai/realtime`, `xi-api-key` server-side header, 24 kHz PCM16 mono in/out, standard Voice Library names such as `brian` or any ElevenLabs voice ID via `options.voice`). Uses `compat.modelSelection: "session"` (`session.model` on the initial `session.update`), `compat.turnDetection: "semantic_vad"`, and native input transcription. Limitation: `response.done` omits token usage (so `turn_end` reports zeroed `Usage`).
 
 ### Testing and runnable example
 

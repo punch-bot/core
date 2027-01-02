@@ -10,6 +10,7 @@ import cerebras from "./cerebras.ts";
 import cloudflareAiGateway from "./cloudflare-ai-gateway.ts";
 import cloudflareWorkersAi from "./cloudflare-workers-ai.ts";
 import deepseek from "./deepseek.ts";
+import elevenlabs from "./elevenlabs.ts";
 import fireworks from "./fireworks.ts";
 import githubCopilot from "./github-copilot.ts";
 import google from "./google.ts";
@@ -56,6 +57,7 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
 	cloudflareAiGateway,
 	cloudflareWorkersAi,
 	deepseek,
+	elevenlabs,
 	fireworks,
 	githubCopilot,
 	googleVertex,

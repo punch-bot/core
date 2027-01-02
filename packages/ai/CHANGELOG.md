@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.12.1] - 2027-01-02
+
+### Added
+
+- Added OpenAI Realtime API support (`api: "openai-realtime"`, `OpenAIRealtimeCompat`) over WebSockets for Node.js and Bun runtimes, streaming 24 kHz PCM16 mono audio in/out with input and output transcripts, completion-gated function calling, explicit `session.interrupt()` (`response.cancel`), serialized `response.create` turn scheduling with server-VAD race handling, and per-modality text/audio/cache usage costing on `turn_end`.
+- Added OpenAI GA Realtime models on `openai` (`gpt-realtime-2.1`, `gpt-realtime-2.1-mini`, `gpt-realtime-1.5`, and related models from models.dev v2 using `server_vad` and `gpt-transcribe`; hidden under Sign in with ChatGPT OAuth).
+- Added xAI Grok Voice realtime models on `xai` (`grok-voice-3.0` and `grok-voice-latest` using flat `session.update` payloads and incremental diffing of cumulative input transcription snapshots).
+- Added the `elevenlabs` provider (`elevenlabsProvider()`, `ELEVENLABS_API_KEY`, included in `builtinProviders()`) exposing `eleven_realtime_v1_mini` and `eleven_realtime_v1_max` over `wss://api.elevenlabs.io/v1/convai/realtime` (`xi-api-key`, `session.model`, `semantic_vad`, and native input transcription; `turn_end` reports zeroed `Usage` since `response.done` omits token counts).
+
 ## [1.12.0] - 2027-01-01
 
 ### Breaking Changes

@@ -1,8 +1,10 @@
+import { openAIRealtimeApi } from "../api/openai-realtime.lazy.ts";
 import { openAIResponsesApi } from "../api/openai-responses.lazy.ts";
 import { envApiKeyAuth, lazyOAuth } from "../auth/helpers.ts";
 import { loadXaiOAuth } from "../auth/oauth/load.ts";
 import { createProvider, type Provider } from "../models.ts";
-import { XAI_MODELS } from "./xai.models.ts";
+import type { RealtimeModel } from "../types.ts";
+import { XAI_MODELS, XAI_REALTIME_MODELS } from "./xai.models.ts";
 
 export function xaiProvider(): Provider<"openai-responses"> {
 	return createProvider({
@@ -18,7 +20,10 @@ export function xaiProvider(): Provider<"openai-responses"> {
 				load: loadXaiOAuth,
 			}),
 		},
-		models: Object.values(XAI_MODELS),
+		models: [...Object.values(XAI_MODELS), ...Object.values<RealtimeModel<"openai-realtime">>(XAI_REALTIME_MODELS)],
 		api: openAIResponsesApi(),
+		realtime: {
+			"openai-realtime": openAIRealtimeApi(),
+		},
 	});
 }
