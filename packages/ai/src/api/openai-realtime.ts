@@ -474,9 +474,10 @@ export async function connectRealtime(
 	let removeAbortListener: (() => void) | undefined;
 	let removeSocketListeners: (() => void) | undefined;
 
+	type ResponseCreateKind = "text" | "audio" | "tool";
 	let responseState: "idle" | "creating" | "active" = "idle";
-	let inFlightCreateKind: "turn" | "tool" | null = null;
-	let queuedResponseCreate: "turn" | "tool" | null = null;
+	let inFlightCreateKind: ResponseCreateKind | "discarded" | null = null;
+	let queuedResponseCreate: ResponseCreateKind | null = null;
 	let interruptedCurrentResponse = false;
 	let hasUncommittedAudio = false;
 	let pendingClientCommits = 0;
@@ -518,7 +519,7 @@ export async function connectRealtime(
 		}
 	};
 
-	const sendResponseCreate = (kind: "turn" | "tool"): void => {
+	const sendResponseCreate = (kind: ResponseCreateKind): void => {
 		responseState = "creating";
 		inFlightCreateKind = kind;
 		sendJson({ type: "response.create" });
@@ -532,16 +533,20 @@ export async function connectRealtime(
 		}
 	};
 
-	const requestResponseCreate = (kind: "turn" | "tool"): void => {
+	const enqueueResponseCreate = (kind: ResponseCreateKind): void => {
+		if (queuedResponseCreate === null || kind === "text" || (kind === "audio" && queuedResponseCreate === "tool")) {
+			queuedResponseCreate = kind;
+		}
+	};
+
+	const requestResponseCreate = (kind: ResponseCreateKind): void => {
 		if (closed) return;
 		if (responseState === "idle") {
 			queuedResponseCreate = null;
 			sendResponseCreate(kind);
 			return;
 		}
-		if (kind === "turn" || queuedResponseCreate === null) {
-			queuedResponseCreate = kind;
-		}
+		enqueueResponseCreate(kind);
 	};
 
 	const handleServerEvent = (msg: Record<string, unknown>): void => {
@@ -811,13 +816,16 @@ export async function connectRealtime(
 			case "error": {
 				const { message, code } = formatServerError(msg.error);
 				if (code === "response_cancel_not_active") return;
-				if (code === "input_audio_buffer_commit_empty" && pendingClientCommits > 0) {
-					pendingClientCommits--;
+				if (code === "input_audio_buffer_commit_empty") {
+					if (pendingClientCommits > 0) pendingClientCommits--;
+					// If server VAD already committed this audio, do not retry its paired response.create.
+					if (inFlightCreateKind === "audio") inFlightCreateKind = "discarded";
+					if (queuedResponseCreate === "audio") queuedResponseCreate = null;
 				}
 				if (code === "conversation_already_has_active_response" && inFlightCreateKind !== null) {
 					responseState = "active";
-					if (inFlightCreateKind === "turn" || queuedResponseCreate === null) {
-						queuedResponseCreate = inFlightCreateKind;
+					if (inFlightCreateKind !== "discarded") {
+						enqueueResponseCreate(inFlightCreateKind);
 					}
 					inFlightCreateKind = null;
 					return;
@@ -1033,7 +1041,7 @@ export async function connectRealtime(
 			hasUncommittedAudio = false;
 			pendingClientCommits++;
 			sendJson({ type: "input_audio_buffer.commit" });
-			requestResponseCreate("turn");
+			requestResponseCreate("audio");
 		},
 		sendText(text: string): void {
 			if (closed) return;
@@ -1045,7 +1053,7 @@ export async function connectRealtime(
 					content: [{ type: "input_text", text: sanitizeSurrogates(text) }],
 				},
 			});
-			requestResponseCreate("turn");
+			requestResponseCreate("text");
 		},
 		sendToolResult(id: string, content: string | (TextContent | ImageContent)[], isError = false): void {
 			if (closed) return;

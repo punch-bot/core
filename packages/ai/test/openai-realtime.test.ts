@@ -760,7 +760,7 @@ describe("openai-realtime over fake WebSocket server", () => {
 		expect(events.at(-1)).toEqual({ type: "closed", reason: "closed" });
 	});
 
-	it("recovers a client turn racing with server VAD and drains queued turns after a rejected response.create", async () => {
+	it("recovers a client text turn racing with server VAD, skips duplicate reply on empty endAudio race, and drains queued turns after a rejected create", async () => {
 		let createCount = 0;
 
 		server = await startFakeRealtimeServer((client) => {
@@ -770,10 +770,36 @@ describe("openai-realtime over fake WebSocket server", () => {
 					client.sendJson({ type: "session.updated", session: msg.session });
 					return;
 				}
+				if (msg.type === "input_audio_buffer.commit") {
+					// Simulate server VAD having already committed the audio and started a response before endAudio() arrived.
+					client.sendJson({ type: "input_audio_buffer.committed", item_id: "vad_aud_1" });
+					client.sendJson({ type: "response.created", response: { id: "resp_vad_aud", status: "in_progress" } });
+					client.sendJson({
+						type: "error",
+						error: {
+							type: "invalid_request_error",
+							code: "input_audio_buffer_commit_empty",
+							message: "Error committing input audio buffer: buffer too small.",
+						},
+					});
+					return;
+				}
 				if (msg.type === "response.create") {
 					createCount++;
 					if (createCount === 1) {
-						// Server VAD started a response before receiving client's response.create:
+						// Paired with the empty endAudio() commit above: active response error must NOT requeue a second reply.
+						client.sendJson({
+							type: "error",
+							error: {
+								type: "invalid_request_error",
+								code: "conversation_already_has_active_response",
+								message: "Conversation already has an active response in progress",
+							},
+						});
+						client.sendJson({ type: "response.output_audio_transcript.delta", delta: "vad-audio-reply" });
+						client.sendJson({ type: "response.done", response: { id: "resp_vad_aud", status: "completed" } });
+					} else if (createCount === 2) {
+						// Server VAD started a response before receiving client's sendText() response.create:
 						// response.created arrives first, then conversation_already_has_active_response, then VAD done.
 						client.sendJson({ type: "response.created", response: { id: "resp_vad", status: "in_progress" } });
 						client.sendJson({
@@ -786,18 +812,18 @@ describe("openai-realtime over fake WebSocket server", () => {
 						});
 						client.sendJson({ type: "response.output_audio_transcript.delta", delta: "vad-reply" });
 						client.sendJson({ type: "response.done", response: { id: "resp_vad", status: "completed" } });
-					} else if (createCount === 2) {
-						// Re-queued client turn succeeds.
+					} else if (createCount === 3) {
+						// Re-queued client text turn succeeds.
 						client.sendJson({ type: "response.created", response: { id: "resp_client", status: "in_progress" } });
 						client.sendJson({ type: "response.output_audio_transcript.delta", delta: "client-reply" });
 						client.sendJson({ type: "response.done", response: { id: "resp_client", status: "completed" } });
-					} else if (createCount === 3) {
+					} else if (createCount === 4) {
 						// First of two rapid turns fails create; the queued second turn must still drain.
 						client.sendJson({
 							type: "error",
 							error: { type: "invalid_request_error", code: "rate_limit_exceeded", message: "try again" },
 						});
-					} else if (createCount === 4) {
+					} else if (createCount === 5) {
 						client.sendJson({
 							type: "response.created",
 							response: { id: "resp_drained", status: "in_progress" },
@@ -823,30 +849,38 @@ describe("openai-realtime over fake WebSocket server", () => {
 		for await (const event of session) {
 			events.push(event);
 			if (event.type === "ready") {
-				session.sendText("races with server VAD");
+				// endAudio() races with server VAD's auto-commit: must NOT trigger a second response.create.
+				session.sendAudio(new Uint8Array([1, 2, 3, 4]));
+				session.endAudio?.();
 			} else if (event.type === "turn_end") {
 				turnsCompleted++;
-				if (turnsCompleted === 2) {
-					// Send two rapid turns; create #3 fails and queued turn #4 must drain automatically.
+				if (turnsCompleted === 1) {
+					expect(createCount).toBe(1);
+					session.sendText("races with server VAD");
+				} else if (turnsCompleted === 3) {
+					// Send two rapid turns; create #4 fails and queued turn #5 must drain automatically.
 					session.sendText("fails create");
 					session.sendText("must drain");
-				} else if (turnsCompleted === 3) {
+				} else if (turnsCompleted === 4) {
 					session.close();
 				}
 			}
 		}
 
-		expect(createCount).toBe(4);
+		expect(createCount).toBe(5);
 		expect(
 			events
 				.filter((e): e is Extract<RealtimeEvent, { type: "output_transcript" }> => e.type === "output_transcript")
 				.map((e) => e.delta),
-		).toEqual(["vad-reply", "client-reply", "drained-reply"]);
+		).toEqual(["vad-audio-reply", "vad-reply", "client-reply", "drained-reply"]);
 		expect(
 			events
 				.filter((e): e is Extract<RealtimeEvent, { type: "error" }> => e.type === "error")
 				.map((e) => e.error.message),
-		).toEqual(["invalid_request_error/rate_limit_exceeded: try again"]);
+		).toEqual([
+			"invalid_request_error/input_audio_buffer_commit_empty: Error committing input audio buffer: buffer too small.",
+			"invalid_request_error/rate_limit_exceeded: try again",
+		]);
 		expect(events.at(-1)).toEqual({ type: "closed", reason: "closed" });
 	});
 
