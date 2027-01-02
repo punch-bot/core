@@ -198,11 +198,16 @@ export function modelsDevClassifiers<TApi extends ClassifierApi>(
 
 export interface ModelsDevRealtimeOptions<TApi extends RealtimeApi> {
 	api: TApi;
-	/** The models.dev API protocol pi's `api` speaks (e.g. "bidi-generate-content"). Its base URL is used. */
+	/** The models.dev API protocol pi's `api` speaks (e.g. "bidi-generate-content"). Its base URL is used unless overridden. */
 	protocol: string;
+	/** Replaces the base URL models.dev lists for `protocol`. */
+	baseUrl?: string;
+	/** Fallback context window when models.dev lists 0 or omits `limit.context`. */
+	defaultContextWindow?: number;
 	inputSampleRate: number;
 	outputSampleRate: number;
 	voices: readonly string[];
+	compat?: RealtimeModel<TApi>["compat"];
 	/** Extra filter. Models without tool support, audio output, or context window are always skipped. */
 	include?(source: ModelsDevModel): boolean;
 }
@@ -217,7 +222,7 @@ export function modelsDevRealtime<TApi extends RealtimeApi>(
 	for (const source of modelsDevModelsOfType(ctx.sources.modelsDev, sourceProvider, "realtime")) {
 		if (!source.toolCall || !source.audioOutput) continue;
 		const served = source.apis.find((api) => api.protocol === options.protocol);
-		const contextWindow = source.contextWindow;
+		const contextWindow = source.contextWindow || options.defaultContextWindow;
 		if (!served || !contextWindow) continue;
 		if (options.include && !options.include(source)) continue;
 		models.push({
@@ -226,13 +231,14 @@ export function modelsDevRealtime<TApi extends RealtimeApi>(
 			name: source.name || source.id,
 			api: options.api,
 			provider: ctx.providerId,
-			baseUrl: served.baseUrl,
+			baseUrl: options.baseUrl ?? served.baseUrl,
 			input: modelsDevInputModalities(source),
 			cost: modelsDevCost(source.cost),
 			contextWindow,
 			inputSampleRate: options.inputSampleRate,
 			outputSampleRate: options.outputSampleRate,
 			voices: [...options.voices],
+			...(options.compat ? { compat: { ...options.compat } } : {}),
 		});
 	}
 	return models;

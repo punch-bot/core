@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Added OpenAI Realtime API support (`api: "openai-realtime"`, `OpenAIRealtimeCompat`) with dialect support for OpenAI GA Realtime (`gpt-realtime-2.1`, `gpt-realtime-2.1-mini`, `gpt-realtime-1.5`, and related models on `openai`), xAI Grok Voice (`grok-voice-3.0`, `grok-voice-latest` on `xai`), and ElevenLabs Realtime (`eleven_realtime_v1_mini`, `eleven_realtime_v1_max` on the new `elevenlabs` provider).
+
 ## [1.12.0] - 2027-01-01
 
 ### Breaking Changes
