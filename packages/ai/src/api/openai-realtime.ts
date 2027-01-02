@@ -819,8 +819,11 @@ export async function connectRealtime(
 				if (code === "input_audio_buffer_commit_empty") {
 					if (pendingClientCommits > 0) pendingClientCommits--;
 					// If server VAD already committed this audio, do not retry its paired response.create.
-					if (inFlightCreateKind === "audio") inFlightCreateKind = "discarded";
-					if (queuedResponseCreate === "audio") queuedResponseCreate = null;
+					if (inFlightCreateKind === "audio") {
+						inFlightCreateKind = "discarded";
+					} else if (queuedResponseCreate === "audio" && pendingClientCommits === 0) {
+						queuedResponseCreate = null;
+					}
 				}
 				if (code === "conversation_already_has_active_response" && inFlightCreateKind !== null) {
 					responseState = "active";
